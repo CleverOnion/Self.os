@@ -1,5 +1,6 @@
 param([ValidateRange(1,10)][int]$Iterations=1, [switch]$Check)
 $ErrorActionPreference = "Stop"
+$env:PSModulePath = "$PSHOME\Modules;$env:PSModulePath"
 Set-Location (Split-Path $PSScriptRoot)
 $git = (Get-Command git.exe).Source
 $bash = Join-Path (Split-Path (Split-Path $git)) 'bin\bash.exe'

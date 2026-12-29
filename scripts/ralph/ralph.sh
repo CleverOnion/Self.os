@@ -87,7 +87,7 @@ for i in $(seq 1 $MAX_ITERATIONS); do
   echo "  Ralph Iteration $i of $MAX_ITERATIONS ($TOOL)"
   echo "==============================================================="
 
-node scripts/ralph/guard.mjs before
+  node scripts/ralph/guard.mjs before
   MSYS2_ARG_CONV_EXCL='*' claude --print --permission-mode dontAsk \
     --max-budget-usd 1 --strict-mcp-config \
     --tools 'Read,Glob,Grep,Edit,Write,Skill,Bash' \
