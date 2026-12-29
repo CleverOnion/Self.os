@@ -1,11 +1,11 @@
 #!/bin/bash
 # Ralph Wiggum - Long-running AI agent loop
-# Usage: ./ralph.sh [--tool claude] [max_iterations]
+# Usage: ./ralph.sh [--tool codex|claude] [max_iterations]
 
 set -e
 
 # Parse arguments
-TOOL="claude"
+TOOL="codex"
 MAX_ITERATIONS=1
 
 while [[ $# -gt 0 ]]; do
@@ -29,8 +29,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Validate tool choice
-if [[ "$TOOL" != "claude" ]]; then
-  echo "Error: Invalid tool '$TOOL'. Use Claude Code."
+if [[ "$TOOL" != "codex" && "$TOOL" != "claude" ]]; then
+  echo "Error: Invalid tool '$TOOL'. Use codex or claude."
   exit 1
 fi
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -88,13 +88,17 @@ for i in $(seq 1 $MAX_ITERATIONS); do
   echo "==============================================================="
 
   node scripts/ralph/guard.mjs before
-  MSYS2_ARG_CONV_EXCL='*' claude --print --permission-mode dontAsk \
+  if [[ "$TOOL" == "codex" ]]; then
+    codex.exe exec --sandbox workspace-write --color never - < "$SCRIPT_DIR/CLAUDE.md"
+  else
+    MSYS2_ARG_CONV_EXCL='*' claude --print --permission-mode dontAsk \
     --max-budget-usd 1 --strict-mcp-config \
     --tools 'Read,Glob,Grep,Edit,Write,Skill,Bash' \
     --allowedTools 'Read(./**)' 'Glob' 'Grep' 'Skill(superpowers:test-driven-development)' 'Skill(superpowers:verification-before-completion)' \
-    'Edit(./src/**)' 'Write(./src/**)' 'Edit(./tests/**)' 'Write(./tests/**)' \
+    'Edit(./src/**)' 'Edit(./tests/**)' \
     'Edit(./scripts/ralph/prd.json)' 'Edit(./scripts/ralph/progress.txt)' \
     'Bash(npm test)' 'Bash(npm run check)' < "$SCRIPT_DIR/CLAUDE.md"
+  fi
   npm run check
   node scripts/ralph/guard.mjs after
   if jq -e 'all(.userStories[]; .passes == true)' "$PRD_FILE" >/dev/null; then
