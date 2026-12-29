@@ -14,7 +14,8 @@ assert.ok(story && /^[A-Z]+-\d+$/.test(story.id),'No valid pending story')
 if (process.argv[2]==='before') {
   assert.equal(git('status','--porcelain'),'','Commit or stash local changes first')
   console.log('Next story',story.id,story.title)
-} else if (process.argv[2]==='after') {
+} else if (['validate','after'].includes(process.argv[2])) {
+  assert.equal(git('rev-parse','HEAD'),process.argv[3],'Base commit changed during iteration')
   story.passes=true
   assert.deepEqual(JSON.parse(readFileSync(prd,'utf8')),plan,'Only the selected story may pass')
   const previous = git('show','HEAD:'+log).replaceAll('\r','')
@@ -24,7 +25,8 @@ if (process.argv[2]==='before') {
   const changed = git('ls-files','--modified','--others','--exclude-standard','-z').split('\0').filter(Boolean)
   assert.ok(changed.some(p=>p.startsWith('src/')),'No source change')
   assert.ok(changed.every(p=>p===log || p===prd || /^(src|tests)\/[\w./-]+\.(js|css|html)$/.test(p)), 'Unexpected change')
+  if (process.argv[2]==='validate') process.exit(0)
   git('add','--',...changed)
   git('diff','--cached','--check')
   console.log(git('commit','-m','feat: '+story.id+' '+story.title))
-} else throw Error('Expected before or after')
+} else throw Error('Expected before, validate or after')

@@ -1,6 +1,6 @@
 # 第一阶段 · 想法收件箱
 
-- [ ] IN-01 在 src/inbox.js 实现本地存储接口。在 tests/inbox.test.js 覆盖空白、排序、重载、损坏数据、写入失败。先运行 npm test 确认失败，再实现并运行 npm run check。
+- [x] IN-01 在 src/inbox.js 实现本地存储接口。在 tests/inbox.test.js 覆盖空白、排序、重载、损坏数据、写入失败。先运行 npm test 确认失败，再实现并运行 npm run check。
 - [ ] IN-02 在 src/index.html、src/entry.js、src/main.css 接入收件箱。以文本呈现用户输入，失败保留草稿。浏览器验证保存、刷新、特殊字符与原有相机交互。
 - [ ] IN-03 增加单条想法的归档与恢复。默认列表只看待处理，保留来源和原始时间。测试重载后的状态。
 

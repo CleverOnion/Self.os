@@ -2,7 +2,7 @@
 # Ralph Wiggum - Long-running AI agent loop
 # Usage: ./ralph.sh [--tool codex|claude] [max_iterations]
 
-set -e
+set -eo pipefail
 
 # Parse arguments
 TOOL="codex"
@@ -39,6 +39,13 @@ PROGRESS_FILE="$SCRIPT_DIR/progress.txt"
 ARCHIVE_DIR="$SCRIPT_DIR/archive"
 LAST_BRANCH_FILE="$SCRIPT_DIR/.last-branch"
 
+# One writer per worktree. A stopped process leaves a visible lock after a hard kill.
+mkdir -p .local
+if ! mkdir .local/ralph.lock 2>/dev/null; then
+  echo "Ralph already active or stale .local/ralph.lock" >&2
+  exit 1
+fi
+trap 'rmdir .local/ralph.lock' EXIT
 # Archive previous run if branch changed
 if [ -f "$PRD_FILE" ] && [ -f "$LAST_BRANCH_FILE" ]; then
   CURRENT_BRANCH=$(jq -br '.branchName // empty' "$PRD_FILE" 2>/dev/null || echo "")
@@ -87,7 +94,11 @@ for i in $(seq 1 $MAX_ITERATIONS); do
   echo "  Ralph Iteration $i of $MAX_ITERATIONS ($TOOL)"
   echo "==============================================================="
 
-  node scripts/ralph/guard.mjs before
+  BASE=$(git rev-parse HEAD)
+  guard() {
+    git show "$BASE:scripts/ralph/guard.mjs" | node --input-type=module - "$1" "$BASE"
+  }
+  guard before
   if [[ "$TOOL" == "codex" ]]; then
     codex.exe exec --sandbox workspace-write --color never - < "$SCRIPT_DIR/CLAUDE.md"
   else
@@ -99,8 +110,11 @@ for i in $(seq 1 $MAX_ITERATIONS); do
     'Edit(./scripts/ralph/prd.json)' 'Edit(./scripts/ralph/progress.txt)' \
     'Bash(npm test)' 'Bash(npm run check)' < "$SCRIPT_DIR/CLAUDE.md"
   fi
-  npm run check
-  node scripts/ralph/guard.mjs after
+  guard validate
+  # Run the same checks without nested npm.cmd resolution under Git Bash.
+  node --test tests/*.test.js
+  node scripts/build.mjs
+  guard after
   if jq -e 'all(.userStories[]; .passes == true)' "$PRD_FILE" >/dev/null; then
     echo "Ralph completed all tasks!"
     echo "Completed at iteration $i of $MAX_ITERATIONS"
