@@ -13,3 +13,4 @@
 - 本机 .local/bin/jq.exe 已校验。新工作树需从 [jq 1.8.1](https://github.com/jqlang/jq/releases/tag/jq-1.8.1) 下载 jq-windows-amd64.exe 到该位置，启动器检查 SHA-256。
 - 在干净的 ralph/idea-inbox 分支运行 npm run ralph -- -Check 只检查环境。npm run ralph 启动一轮，npm run ralph -- 3 最多三轮。默认走本机 Codex CLI 和 workspace-write 沙箱，使用当前 Codex 账户额度。npm run ralph -- -Tool claude 可改用 Claude Code，Claude 每轮 CLI 预算参数为 1 美元。只在可信代码上运行，测试会执行本地代码。失败时检查 git diff 和进度，处理后再启动。
 - PRD、完成状态与进度在 scripts/ralph/。里程碑结束时主会话先验收，再合入 main。新里程碑从 main 创建新分支，同时更新计划、PRD 和进度。不会自动推送、发布或定时运行。
+- node scripts/test-ralph.mjs 在 .local 下生成隔离测试仓库，验证基线变化、越界写入、单项验收和提交。若循环因断电留下 .local/ralph.lock，确认没有执行中的写入任务后才清理空锁目录。
