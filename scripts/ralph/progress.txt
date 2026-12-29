@@ -5,3 +5,8 @@
 - Tests use node:test with no external services. Run npm run check.
 - PRD and progress live under scripts/ralph/.
 ---
+
+## IN-01 · 持久化手动输入
+- 新增 src/inbox.js 和 tests/inbox.test.js。createInbox(storage) 在 self.os.inbox.v1 保存手动想法，去除首尾空白、拒绝空白输入，重载后最新在前。数据损坏或写入失败时抛错并保留原值。
+- 验证：npm test 先失败，完成实现后 10 项全部通过。npm run check 通过，打包成功。
+- 待验证：Node 测试使用内存存储。浏览器中的实际存储和 crypto.randomUUID() 可用性由协调者检查。
