@@ -1,0 +1,47 @@
+{
+  "project": "Self.os",
+  "branchName": "ralph/idea-inbox",
+  "description": "3D 工作室的个人想法收件箱。参见 docs/superpowers/plans/001-inbox.md。",
+  "userStories": [
+    {
+      "id": "IN-01",
+      "title": "持久化手动输入",
+      "description": "持久化手动输入",
+      "acceptanceCriteria": [
+        "用具名导出 createInbox(storage) 提供 list() 和 add(text)，使用 self.os.inbox.v1。",
+        "记录包含 id、text、source=manual、status=pending、createdAt。拒绝空白，去除首尾空白，最新在前。",
+        "存储损坏或写入失败须报错且不覆盖原数据。用 Node 内置测试覆盖重载和异常。",
+        "npm run check 通过。"
+      ],
+      "priority": 1,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "IN-02",
+      "title": "把收件箱接入 3D 工作室",
+      "description": "把收件箱接入 3D 工作室",
+      "acceptanceCriteria": [
+        "在原界面打开收件箱，支持录入、浏览、刷新后保留，失败保留草稿。",
+        "文本安全显示，界面适配手机，保留会议功能。",
+        "npm run check 通过。"
+      ],
+      "priority": 2,
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "IN-03",
+      "title": "归档和恢复想法",
+      "description": "归档和恢复想法",
+      "acceptanceCriteria": [
+        "按 ID 归档和恢复单条想法，默认只看待处理，可切换归档视图。",
+        "保留 ID、内容、来源和创建时间。覆盖刷新后的状态与未知 ID。",
+        "npm run check 通过。"
+      ],
+      "priority": 3,
+      "passes": false,
+      "notes": ""
+    }
+  ]
+}

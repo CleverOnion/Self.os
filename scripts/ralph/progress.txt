@@ -1,0 +1,7 @@
+# Ralph Progress Log
+
+## Codebase Patterns
+- src/entry.js is the Three.js entry point. Do not edit generated dist/.
+- Tests use node:test with no external services. Run npm run check.
+- PRD and progress live under scripts/ralph/.
+---
