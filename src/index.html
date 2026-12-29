@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Self.os · 阿屿的 3D 工作室</title><link rel="icon" href="data:,"><link rel="stylesheet" href="main.css"></head>
+<body>
+<canvas id="map" aria-label="拖动旋转，按住 Shift 拖动平移，滚轮缩放，点机器人查看成员"></canvas>
+<div id="labels"></div>
+<header>
+<button class="brand" data-action="reset"><svg viewBox="0 0 40 40"><path d="M20 0v40M0 20h40M10 2.7l20 34.6M2.7 10l34.6 20M2.7 30l34.6-20M10 37.3L30 2.7" stroke="currentColor" stroke-width="5.5"/></svg>Self.os</button>
+<span class="sep"></span><b>阿屿的工作室</b>
+<nav class="bar"><button data-action="look" data-i="orbit" class="sel">自由漫游</button><button data-action="edit" data-i="move">布置空间</button></nav>
+<div class="tools"><button data-action="day" id="day" data-i="sun" aria-label="切换到夜晚" title="昼夜切换"></button><button data-action="team" data-i="team">6 位成员</button></div>
+</header>
+<div id="banner" hidden></div>
+<footer>
+<div class="info"><button data-action="help" data-i="help">操作指南</button><span id="hint">拖动旋转 · 滚轮缩放</span></div>
+<div class="actions">
+<button id="gather" data-action="gather" data-i="bell">召集开会</button>
+<button id="backLayout" data-action="layout" hidden>恢复布局</button><button data-action="look" id="done" class="primary" hidden>完成布置</button>
+</div>
+<div class="zoom bar"><button data-action="out" data-i="minus" aria-label="缩小"></button><button id="pct" data-action="fit" title="适应窗口">100%</button><button data-action="in" data-i="plus" aria-label="放大"></button><i></i><button data-action="reset" data-i="focus" title="重置视角" aria-label="重置视角"></button></div>
+</footer>
+<div id="inspector" hidden><button aria-label="关闭" class="close" data-action="close">×</button><div id="details"></div></div>
+<dialog><button aria-label="关闭" class="close" data-action="close">×</button><div id="popup"></div></dialog>
+<div id="loading">正在搭建工作室…</div>
+<script src="studio.js"></script></body></html>

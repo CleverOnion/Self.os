@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.local/
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+scripts/ralph/.last-branch
+scripts/ralph/archive/
+*.log
