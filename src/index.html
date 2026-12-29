@@ -8,7 +8,7 @@
 <button class="brand" data-action="reset"><svg viewBox="0 0 40 40"><path d="M20 0v40M0 20h40M10 2.7l20 34.6M2.7 10l34.6 20M2.7 30l34.6-20M10 37.3L30 2.7" stroke="currentColor" stroke-width="5.5"/></svg>Self.os</button>
 <span class="sep"></span><b>阿屿的工作室</b>
 <nav class="bar"><button data-action="look" data-i="orbit" class="sel">自由漫游</button><button data-action="edit" data-i="move">布置空间</button></nav>
-<div class="tools"><button data-action="day" id="day" data-i="sun" aria-label="切换到夜晚" title="昼夜切换"></button><button data-action="team" data-i="team">6 位成员</button></div>
+<div class="tools"><button data-action="day" id="day" data-i="sun" aria-label="切换到夜晚" title="昼夜切换"></button><button data-action="inbox" aria-haspopup="dialog">想法</button><button data-action="team" data-i="team">6 位成员</button></div>
 </header>
 <div id="banner" hidden></div>
 <footer>
@@ -20,6 +20,18 @@
 <div class="zoom bar"><button data-action="out" data-i="minus" aria-label="缩小"></button><button id="pct" data-action="fit" title="适应窗口">100%</button><button data-action="in" data-i="plus" aria-label="放大"></button><i></i><button data-action="reset" data-i="focus" title="重置视角" aria-label="重置视角"></button></div>
 </footer>
 <div id="inspector" hidden><button aria-label="关闭" class="close" data-action="close">×</button><div id="details"></div></div>
-<dialog><button aria-label="关闭" class="close" data-action="close">×</button><div id="popup"></div></dialog>
+<dialog>
+<button aria-label="关闭" class="close" data-action="close">×</button>
+<div id="popup"></div>
+<section id="inbox" hidden>
+  <h2>想法收件箱</h2>
+  <form id="idea-form" method="dialog">
+    <textarea name="idea" aria-label="新想法" placeholder="写下一个想法…" rows="3"></textarea>
+    <div><small>仅保存在当前浏览器</small><button type="submit" class="cta">保存想法</button></div>
+  </form>
+  <p id="idea-message" role="status"></p>
+  <ul id="idea-list" aria-label="已保存的想法"></ul>
+</section>
+</dialog>
 <div id="loading">正在搭建工作室…</div>
 <script src="studio.js"></script></body></html>

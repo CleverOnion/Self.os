@@ -1,5 +1,6 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
+import {bindInbox} from './inbox-view.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -495,9 +496,16 @@ function inspect(i,isBot){
  goal.x+=offset*cos(aGoal);goal.z-=offset*sin(aGoal)
  if(mobile())goal.y-=Math.min(2.45,103/(scale*targetZoom))
 }
+const refreshInbox=bindInbox($('#idea-form'),$('#idea-list'),$('#idea-message'))
 function popup(kind){
- closePanel();$('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动各自分区内的四座工位岛。木桥会随之连接，布局保存在本浏览器。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
+ closePanel()
+ const isInbox=kind==='inbox'
+ $('#inbox').hidden=!isInbox
+ $('#popup').hidden=isInbox
+ if(isInbox)refreshInbox()
+ else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动各自分区内的四座工位岛。木桥会随之连接，布局保存在本浏览器。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
  dialog.showModal()
+ if(isInbox)$('#idea-form').elements.idea.focus()
 }
 function zoomBy(k){targetZoom=clamp(targetZoom*k,.42,5)}
 document.addEventListener('click',e=>{
@@ -515,7 +523,7 @@ document.addEventListener('click',e=>{
  case 'edit':setMode(true);break
  case 'layout':defaults();persist();setMode(true);break
  case 'gather':gather();break
- case 'team':case 'help':popup(cmd);break
+ case 'inbox':case 'team':case 'help':popup(cmd);break
  case 'close':closePanel();break
  }
 })
