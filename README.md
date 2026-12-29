@@ -1,6 +1,19 @@
 # Self.os
 
-在 F:\code\new\Self.os 开发。先读 [项目状态](docs/STATUS.md) 和 [协作约定](AGENTS.md)。
+Self.os 把个人学习、想法和作品放在同一张 3D 画布上。长期目标是让 Agent 在授权范围内发现需求、自主立项、交付可以使用的作品，并依据真实反馈持续改进。
+
+当前能体验 3D 工作室和浏览器本地想法收件箱。持续运行的 Agent、动态扩建与公开展示仍在设计中。
+
+## 从哪里开始
+
+| 我想知道 | 阅读入口 |
+|---|---|
+| 现在做到哪了，下一个任务是什么 | [项目状态](docs/STATUS.md) · [当前计划](docs/superpowers/plans/001-inbox.md) |
+| 换到 Claude Code 或 Codex 怎样继续 | [接手指南](docs/HANDOFF.md) · [协作约定](AGENTS.md) |
+| 为什么做这个产品，用户回来时应该看到什么 | [产品愿景与交互](docs/PRODUCT.md) · [决策记录](docs/DECISIONS.md) |
+| 从输入到作品需要哪些模块 | [系统架构](docs/ARCHITECTURE.md) |
+| 一个 Agent 团队怎样连续几个月做同一个产品 | [自主项目引擎](docs/PROJECT-ENGINE.md) |
+| 哪些功能已排期，如何验收 | [开发路线图](docs/ROADMAP.md) · [Ralph 当前任务](scripts/ralph/prd.json) |
 
 ## 本地启动
 

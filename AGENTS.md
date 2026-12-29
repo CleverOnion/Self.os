@@ -1,6 +1,7 @@
 # Self.os
 
-项目根目录为本仓库。使用中文沟通。先读 docs/STATUS.md 和当前里程碑计划。
+项目根目录为本仓库。使用中文沟通。先读 [项目状态](docs/STATUS.md) 和其中指向的当前里程碑计划。
+跨会话先看 [接手指南](docs/HANDOFF.md)。设计新功能时查 [产品愿景](docs/PRODUCT.md)、[决策记录](docs/DECISIONS.md) 和 [路线图](docs/ROADMAP.md)。架构与长期立项见 [系统架构](docs/ARCHITECTURE.md) 和 [自主项目引擎](docs/PROJECT-ENGINE.md)。
 主会话为「Self.os · 主会话｜产品与开发」，负责取舍、验收、集成与更新项目状态。长期决定以 Git 中的文档为准。
 
 ## 会话工作方式
