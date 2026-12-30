@@ -16,6 +16,7 @@ import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './st
 import {roomLayoutSpec, bridgeRenderPlan} from './room-builder.js'
 import {AGENT_STATES, createAgentDirector} from './agent-navigation.js'
 import {isRuntimeEnabled, createSparkView} from './spark-view.js'
+import {YAYA_AGENT_ID, PUDDING_AGENT_ID, getActiveConflictCount, createMemoryView} from './memory-view.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -148,15 +149,32 @@ const agentDirector=createAgentDirector(studio)
 const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
 const sparkAgentRecord=index.agents.get('agent-spark')??null
 const sparkStationId=sparkAgentRecord?.stationId??''
+const runtimeEnabled=isRuntimeEnabled({doc:document,preview:previewMode,search:typeof location!=='undefined'?location.search:''})
 const sparkView=createSparkView({
- enabled:isRuntimeEnabled({doc:document,preview:previewMode,search:typeof location!=='undefined'?location.search:''}),
+ enabled:runtimeEnabled,
  stationId:sparkStationId,
  doc:document,
  labelsContainer:labels,
  onSelectSpark:()=>inspect('agent-spark',true)
 })
 sparkView.start()
+const yayaStationId=index.agents.get(YAYA_AGENT_ID)?.stationId??''
+const puddingStationId=index.agents.get(PUDDING_AGENT_ID)?.stationId??''
+const memoryStations={}
+if(yayaStationId)memoryStations[YAYA_AGENT_ID]=yayaStationId
+if(puddingStationId)memoryStations[PUDDING_AGENT_ID]=puddingStationId
+const memoryAgentByStation=new Map(Object.entries(memoryStations).map(([agentId,sid])=>[sid,agentId]))
+const memoryView=createMemoryView({
+ enabled:runtimeEnabled,
+ stations:memoryStations,
+ doc:document,
+ labelsContainer:labels,
+ getStorage:getAppStorage,
+ onSelectAgent:id=>inspect(id,true)
+})
+memoryView.start()
 const sparkIndicators=new Map()
+const memoryIndicators=new Map()
 function attachSparkIndicator(g,station,deskItem){
  if(!sparkView.enabled||!sparkStationId||station.id!==sparkStationId)return
  const mat=new T.MeshBasicMaterial({color:0x9a958d})
@@ -164,6 +182,35 @@ function attachSparkIndicator(g,station,deskItem){
  bar.castShadow=bar.receiveShadow=false
  bar.userData.sparkIndicator=station.id
  sparkIndicators.set(station.id,{mesh:bar,material:mat})
+}
+function attachMemoryIndicator(g,station,deskItem){
+ if(!memoryView.enabled)return
+ const agentId=memoryAgentByStation.get(station.id)
+ if(!agentId)return
+ const mat=new T.MeshBasicMaterial({color:0x9a958d})
+ const bar=put(g,new T.Mesh(geo('memory-ind',()=>new RoundedBoxGeometry(.42,.07,.068,1,.02)),mat),station.x-deskItem.width/2+.38,1.03,station.z+.32)
+ bar.castShadow=bar.receiveShadow=false
+ bar.userData.memoryIndicator=station.id
+ memoryIndicators.set(station.id,{mesh:bar,material:mat,agentId})
+}
+function updateMemoryIndicators(t){
+ if(!memoryView.enabled||!memoryIndicators.size)return
+ const state=memoryView.getState()
+ const snap=state.snapshot
+ const eventCount=Number.isInteger(snap?.stats?.eventCount)?snap.stats.eventCount:(snap?.events?.length??0)
+ const conflicts=getActiveConflictCount(snap)
+ for(const ind of memoryIndicators.values()){
+  let color=0x9a958d,scaleY=1
+  if(!state.online||snap?.storageBlocked)color=0xc4442b
+  else if(ind.agentId===PUDDING_AGENT_ID&&conflicts>0){
+   color=0xd99a1e
+   scaleY=.82+.32*Math.abs(sin(t*3.8))
+  }else if(eventCount>0){
+   color=ind.agentId===PUDDING_AGENT_ID?0x32a87b:0x49bc94
+  }
+  ind.material.color.setHex(color)
+  ind.mesh.scale.y=scaleY
+ }
 }
 function updateSparkIndicators(t){
  if(!sparkView.enabled||!sparkIndicators.size)return
@@ -630,6 +677,11 @@ function unmountRoom(id){
    sparkIndicators.delete(sid)
   }
  }
+ for(const [sid,ind] of [...memoryIndicators.entries()]){
+  if(index.stations.get(sid)?.roomId===id||!ind.mesh.parent){
+   memoryIndicators.delete(sid)
+  }
+ }
  for(const [objId,ov] of [...objectViews.entries()]){
   if(ov.roomId===id)unmountObject(objId)
  }
@@ -681,6 +733,7 @@ function mountRoom(model){
   const item=index.desks.get(station.id)
   desk(g,station.x,station.z,item.width,item.screen,item.accent)
   attachSparkIndicator(g,station,item)
+  attachMemoryIndicator(g,station,item)
  }
  populateRoomProps(g,model,spec)
  batch(g)
@@ -815,6 +868,7 @@ function animateBots(t,dt){
  const arrivals=agentDirector.step(dt)
  if(selected&&arrivals.includes(selected))refreshOpenInspector()
  updateSparkIndicators(t)
+ updateMemoryIndicators(t)
  const sparkState=sparkView.enabled?sparkView.getState():null
  const sparkComputing=Boolean(sparkState?.online&&sparkState?.snapshot?.status==='running')
  const snapshots=agentDirector.listAgents()
@@ -902,15 +956,48 @@ function updateCamera(d){
  $('#pct').textContent=Math.round(100*zoom)+'%'
 }
 function projected(p){p.project(camera);return [(p.x+1)*W/2,(1-p.y)*H/2]}
+function rectsOverlap(a,b){
+ return Math.abs(a.x-b.x)<(a.w+b.w)/2+4&&Math.abs(a.y-b.y)<(a.h+b.h)/2+4
+}
+function projectStationAnchor(agentId,height=2.08){
+ const bot=botViews.get(agentId)
+ const anchor=bot?.station??null
+ const room=anchor?roomViews.get(anchor.roomId):null
+ if(!room||!anchor)return null
+ const wx=room.g.position.x+anchor.x*cos(room.model.yaw)+anchor.z*sin(room.model.yaw)
+ const wz=room.g.position.z-anchor.x*sin(room.model.yaw)+anchor.z*cos(room.model.yaw)
+ return projected(V(wx,height,wz))
+}
+function resolveBadgeRect(x,y,w,h,used,topMin,bottomMax){
+ const clampX=cx=>clamp(cx,w/2+8,W-w/2-8)
+ const clampY=cy=>clamp(cy,topMin+h,bottomMax)
+ const candidates=[
+  [0,0],[0,-(h+6)],[-w*.62,-(h+6)],[w*.62,-(h+6)],
+  [0,h+6],[-w*.68,0],[w*.68,0],
+  [0,-2*(h+6)],[-w*.62,h+6],[w*.62,h+6]
+ ]
+ for(const [dx,dy] of candidates){
+  const rect={x:clampX(x+dx),y:clampY(y+dy)-h/2,w,h}
+  if(used.every(u=>!rectsOverlap(rect,u))){
+   return {x:rect.x,y:rect.y+h/2,rect}
+  }
+ }
+ const fallback={x:clampX(x),y:clampY(y)-h/2,w,h}
+ return {x:fallback.x,y:fallback.y+h/2,rect:fallback}
+}
 function placeTags(){
  let used=[]
+ const isMob=mobile(),compact=W<760
+ const topMin=isMob?115:80,bottomMax=H-82
  for(let r of rooms){
   let [x,y]=projected(r.g.position.clone());const labelSpec=r.spec?.label
   if(r.model.id!==hubId&&cos(angle)*r.g.position.z+sin(angle)*r.g.position.x<-.25){
-   y-=scale*zoom*((labelSpec?.backOffset??2.865)*cos(elev)+2.04*sin(elev))+(mobile()?17:24)
+   y-=scale*zoom*((labelSpec?.backOffset??2.865)*cos(elev)+2.04*sin(elev))+(isMob?17:24)
   }else y+=scale*zoom*(r.model.id===hubId?2.7:(labelSpec?.frontOffset??2.28))*sin(elev)+11
-  let visible=zoom<1.68&&!selected&&!selectedObject&&!focus&&x>28&&x<W-28&&y>(mobile()?115:80)&&y<H-73&&used.every(p=>Math.abs(x-p[0])>81||Math.abs(y-p[1])>30)
-  if(visible)used.push([x,y])
+  const rw=isMob?64:84,rh=isMob?26:30
+  const rect={x,y:y+rh/2,w:rw,h:rh}
+  let visible=zoom<1.68&&!selected&&!selectedObject&&!focus&&x>28&&x<W-28&&y>topMin&&y<H-73&&used.every(u=>!rectsOverlap(rect,u))
+  if(visible)used.push(rect)
   r.tag.hidden=!visible;r.tag.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0) translate(-50%,0)'
  }
  tip.hidden=!hover||!!drag||edit||!$('#inspector').hidden
@@ -919,23 +1006,35 @@ function placeTags(){
   const [x,y]=projected(g.position.clone().add(V(0,1.9,0)))
   tip.style.left=x+'px';tip.style.top=y+'px';tip.textContent=agent.name+' · '+agent.role
  }
+ const badgeBaseVisible=!edit&&zoom<1.68&&!selected&&!selectedObject&&!focus
  if(sparkView.enabled){
-  const sparkBot=botViews.get('agent-spark')
-  const anchor=sparkBot?.station??null
-  const sparkRoom=anchor?roomViews.get(anchor.roomId):null
-  if(sparkRoom&&anchor){
-   const wx=sparkRoom.g.position.x+anchor.x*cos(sparkRoom.model.yaw)+anchor.z*sin(sparkRoom.model.yaw)
-   const wz=sparkRoom.g.position.z-anchor.x*sin(sparkRoom.model.yaw)+anchor.z*cos(sparkRoom.model.yaw)
-   const [sx,sy]=projected(V(wx,2.08,wz))
-   const visible=!edit&&zoom<1.68&&!selected&&!selectedObject&&!focus&&sx>44&&sx<W-44&&sy>(mobile()?115:80)&&sy<H-82
-   sparkView.updateBadgePosition({x:sx,y:sy,visible})
+  const pt=projectStationAnchor('agent-spark',2.08)
+  if(pt&&badgeBaseVisible&&pt[0]>44&&pt[0]<W-44&&pt[1]>topMin&&pt[1]<bottomMax){
+   const placed=resolveBadgeRect(pt[0],pt[1],compact?76:96,compact?22:24,used,topMin,bottomMax)
+   used.push(placed.rect)
+   sparkView.updateBadgePosition({x:placed.x,y:placed.y,visible:true})
   }else{
    sparkView.updateBadgePosition({x:0,y:0,visible:false})
   }
  }
+ if(memoryView.enabled){
+  for(const agentId of [YAYA_AGENT_ID,PUDDING_AGENT_ID]){
+   const pt=projectStationAnchor(agentId,2.08)
+   if(pt&&badgeBaseVisible&&pt[0]>32&&pt[0]<W-32&&pt[1]>topMin&&pt[1]<bottomMax){
+    const badgeEl=memoryView.getBadge(agentId)
+    const fallbackW=Math.max(compact?60:74,(badgeEl?.textContent?.length??4)*(compact?9:11)+26)
+    const estW=(badgeEl?.offsetWidth>0)?badgeEl.offsetWidth:fallbackW
+    const placed=resolveBadgeRect(pt[0],pt[1],estW,compact?22:24,used,topMin,bottomMax)
+    used.push(placed.rect)
+    memoryView.updateBadgePosition(agentId,{x:placed.x,y:placed.y,visible:true,compact})
+   }else{
+    memoryView.updateBadgePosition(agentId,{x:0,y:0,visible:false,compact})
+   }
+  }
+ }
 }
 function banner(text='',timeout=0){clearTimeout(notice);$('#banner').textContent=text;$('#banner').hidden=!text;if(timeout)notice=setTimeout(()=>banner(),timeout)}
-function closePanel(){sparkView.unmount();$('#inspector').classList.remove('spark-open');dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
+function closePanel(){sparkView.unmount();memoryView.unmount();$('#inspector').classList.remove('spark-open','memory-open');dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
 function fit(reset=true){
  closePanel()
  if(reset){aGoal=Math.round(aGoal/tau)*tau;eGoal=mobile()?.81:.56}
@@ -1283,7 +1382,7 @@ function objectBindingSummary(objectId,binding){
  return {appSpec,detail}
 }
 function renderObjectInspector(objectId){
- sparkView.unmount();$('#inspector').classList.remove('spark-open')
+ sparkView.unmount();memoryView.unmount();$('#inspector').classList.remove('spark-open','memory-open')
  const view=objectViews.get(objectId)
  if(!view)return null
  const {spec,item,roomId}=view
@@ -1343,8 +1442,9 @@ function renderBotInspector(id){
  const model=index.rooms.get(roomId)
  const isMeetingNow=agentDirector.isMeeting()
  const isSparkRuntime=sparkView.enabled&&id==='agent-spark'
+ const isMemoryRuntime=memoryView.enabled&&(id===YAYA_AGENT_ID||id===PUDDING_AGENT_ID)
  const homeRoomModel=index.rooms.get(view.station.roomId)
- const stateText=isSparkRuntime&&snap?.destination?.kind==='home'&&!snap.moving
+ const stateText=(isSparkRuntime||isMemoryRuntime)&&snap?.destination?.kind==='home'&&!snap.moving
   ?'在'+roomName(homeRoomModel)+'工位'
   :(snap?.statusText??agent.task)
  const awayFromHome=!!snap&&(snap.destination?.kind!=='home'||snap.currentRoomId!==view.station.roomId||snap.state===AGENT_STATES.INSPECTING||snap.moving)
@@ -1359,11 +1459,13 @@ function renderBotInspector(id){
   :''
  const details=$('#details')
  if(isSparkRuntime){
+  memoryView.unmount()
+  $('#inspector').classList.remove('memory-open')
   const existingPanel=details.querySelector('#spark-task-panel')
   const stateLabel='<div class="state spatial-state"><strong>位置状态</strong><span>'+htmlText(stateText)+'</span></div>'
   const headerHtml='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small class="bot-meta">'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p>'+stateLabel
   const footerHtml='<div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
-  if(existingPanel){
+  if(existingPanel&&existingPanel.dataset.agentId===id){
    const stateEl=details.querySelector('.spatial-state span')
    if(stateEl)stateEl.textContent=stateText
    const roleMeta=details.querySelector('.bot-meta')
@@ -1383,15 +1485,43 @@ function renderBotInspector(id){
    sparkView.mount(details.querySelector('#spark-task-panel'))
   }
   $('#inspector').classList.add('spark-open')
- }else{
+ }else if(isMemoryRuntime){
   sparkView.unmount()
   $('#inspector').classList.remove('spark-open')
+  const existingPanel=details.querySelector('#memory-task-panel')
+  const stateLabel='<div class="state spatial-state"><strong>位置状态</strong><span>'+htmlText(stateText)+'</span></div>'
+  const headerHtml='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small class="bot-meta">'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p>'+stateLabel
+  const footerHtml='<div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
+  if(existingPanel&&existingPanel.dataset.agentId===id){
+   const stateEl=details.querySelector('.spatial-state span')
+   if(stateEl)stateEl.textContent=stateText
+   const roleMeta=details.querySelector('.bot-meta')
+   if(roleMeta)roleMeta.textContent=agent.role+' · '+roomName(model)
+   const actionsEl=details.querySelector('.inspector-actions')
+   const recallEl=details.querySelector('[data-action="recall-bot:'+id+'"]')
+   if(actionsEl&&Boolean(recallEl)!==Boolean(recallBtn)){
+    if(recallEl)recallEl.remove()
+    if(recallBtn)actionsEl.insertAdjacentHTML('beforeend',recallBtn)
+   }
+   const dispatchEl=details.querySelector('.dispatch-section')
+   if(dispatchEl)dispatchEl.outerHTML=dispatchSection
+   else if(dispatchSection&&actionsEl)actionsEl.insertAdjacentHTML('afterend',dispatchSection)
+   memoryView.mount(existingPanel,id)
+  }else{
+   details.innerHTML=headerHtml+'<div id="memory-task-panel" data-agent-id="'+htmlText(id)+'" data-station-id="'+htmlText(view.station.id)+'"></div>'+footerHtml
+   memoryView.mount(details.querySelector('#memory-task-panel'),id)
+  }
+  $('#inspector').classList.add('memory-open')
+ }else{
+  sparkView.unmount()
+  memoryView.unmount()
+  $('#inspector').classList.remove('spark-open','memory-open')
   details.innerHTML='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(stateText)+'</div><div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
  }
  return {view,model,roomId}
 }
 function renderRoomInspector(id){
- sparkView.unmount();$('#inspector').classList.remove('spark-open')
+ sparkView.unmount();memoryView.unmount();$('#inspector').classList.remove('spark-open','memory-open')
  const view=roomViews.get(id)
  if(!view)return null
  const model=index.rooms.get(id)
@@ -1516,7 +1646,7 @@ function popup(kind){
  showDialogSection(isInbox?'inbox':isBuild?'build-panel':'popup')
  if(isInbox)refreshInbox()
  else if(isBuild)refreshBuildPanel()
- else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>'+(sparkView.enabled?'本机服务仅监听 127.0.0.1，用于运行火花的本地迷宫批量实验。关闭网页后计算继续，不联网、不调用模型、不读取私人资料。其他成员任务仍为示例。':'本版演示三维空间与动作。任务是示例，未接入实际后台。')+'</small>'
+ else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>'+(sparkView.enabled?'本机服务仅监听 127.0.0.1，用于运行火花的迷宫批量实验以及芽芽/布丁的本地记忆库（仅存 .local/）。不扫描本地磁盘、不联网上传、不调用外部模型，支持按来源撤销授权并选择保留策略。其他成员任务仍为示例。':'本版演示三维空间与动作。任务是示例，未接入实际后台。')+'</small>'
  dialog.showModal()
  if(isInbox)$('#idea-form').elements.idea.focus()
 }
