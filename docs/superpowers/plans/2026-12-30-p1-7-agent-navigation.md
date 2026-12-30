@@ -10,8 +10,8 @@
 
 | 任务编号 | 名称 | 核心交付 | 状态 |
 |---|---|---|---|
-| **NA-01** | 跨房间动态路径图与成员动作状态机（纯逻辑层） | 新增零 DOM / Three.js 依赖的 `src/agent-navigation.js`（动态路径图构建、跨岛/跨自定义房/至物件平滑路径规划、6 成员状态机 `idle/walking/working/meeting/inspecting` 与房间移动/删除自愈召回）；新增 `tests/agent-navigation.test.js` | 待派发 |
-| **NA-02** | 3D 场景接入跨房间寻路、差异化动作与派遣交互 | 在 `src/entry.js` 用 `agent-navigation.js` 统一驱动成员行走、圆岛过桥弧线与差异化动作姿态（`working` / `meeting` / `inspecting`）；在成员详情面板增加「派去访问…」与「回到工位」，在房间/物件详情面板增加「派成员来查看」；隔离浏览器全量实测 | 待 NA-01 验收后细化 |
+| **NA-01** | 跨房间动态路径图与成员动作状态机（纯逻辑层） | 新增零 DOM / Three.js 依赖的 `src/agent-navigation.js`（动态路径图构建、跨岛/跨自定义房/至物件平滑路径规划、6 成员状态机 `idle/walking/working/meeting/inspecting` 与房间移动/删除自愈召回）；新增 `tests/agent-navigation.test.js` | 已验收（`APPROVED`） |
+| **NA-02** | 3D 场景接入跨房间寻路、差异化动作与派遣交互 | 在 `src/entry.js` 用 `agent-navigation.js` 统一驱动成员行走、圆岛过桥弧线与差异化动作姿态（`working` / `meeting` / `inspecting`）；在成员详情面板增加「派去访问…」与「回到工位」，在房间/物件详情面板增加「派成员来查看」；隔离浏览器全量实测 | 待派发 |
 
 ---
 
@@ -88,3 +88,61 @@
    - `syncWorld` 移动房间后静止成员同步跟随新坐标；删除成员当前所在/前往的自定义工坊或物件后，`syncWorld` 自动安全召回成员回到工位且不抛错；
    - 非法参数抛错或安全返回 `{ ok: false }`，全程不修改入参 `world`。
 2. `npm.cmd run check` 全部通过并构建成功，`git diff --check` 零问题，仅新增白名单 2 个文件。
+
+### 2026-12-30 · NA-01 审查与验收记录
+
+- **执行记录**：Orca Run `run_c2b5978ba6bd`，基线 `a2eae14`，`phase1/agent-navigation`。
+- [x] **Developer TDD 交付（Antigravity · Gemini Helium）**：新增零 DOM/Three.js 依赖的 `src/agent-navigation.js` 与 `tests/agent-navigation.test.js`，127/127 测试与构建通过。
+- [x] **独立 Reviewer 对抗审查（Antigravity · Gemini Neon, medium，只读）**：结论 **`APPROVED`**，零阻塞项；留 1 项低优先级建议 `R1-1`（删除房间召回时将 `currentRoomId` 清为合法安全房 ID），纳入 NA-02 顺手收口。
+
+---
+
+## NA-02 任务书 · 3D 场景接入跨房间寻路、差异化动作与派遣交互
+
+**任务定位**　把 NA-01 的跨房间路径图与动作状态机接入 `src/entry.js`，让 6 位成员真正沿木桥跨岛/进自定义工坊/查设备并呈现差异化动作与状态文案，同时在成员、房间、物件详情面板提供克制的派遣与召回交互，保持原有开会往返、建造撤销与持久化 100% 零回归。
+
+### 1. 开工前核对
+
+- 工作目录：`F:\code\new\Self.os`，分支：`phase1/agent-navigation`，基线为包含 NA-01 与本任务书的最新提交。
+- 先跑 `npm.cmd run check` 确认 127/127 通过；保留 `.agents/skills/`；不切分支、不合并 `main`、不提交 `git commit`、不启动 Ralph。
+
+### 2. 允许写入的文件白名单
+
+| 文件 | 职责 |
+|---|---|
+| 修改 `src/agent-navigation.js` | 收口 NA-01 审查建议 `R1-1`：删除成员当前所在房召回时，确保 `currentRoomId` 立即切换为已存在的 `hub.id`（不残留已删房 ID） |
+| 修改 `tests/agent-navigation.test.js` | 补充回归断言验证删除自定义房后 `currentRoomId` 不指向已删房间 |
+| 修改 `src/entry.js` | 接入 `createAgentDirector` 驱动全部 6 位成员的 3D 位移、朝向与 4 种动作姿态（`working` / `walking` / `meeting` / `inspecting`）；接管 `gather()`、`rebuild()`、`syncWorldViews()`；在成员/房间/物件详情面板增加「派去查看」「派成员来查看」「回到工位」快捷交互 |
+| 修改 `src/main.css` | 仅按需补充成员详情面板内紧凑派遣按钮组（`.dispatch-row` 等）的克制样式，兼顾桌面/竖屏与日夜主题 |
+
+**禁止修改**：`src/world.js`、`src/world-geometry.js`、`src/room-builder.js`、`src/studio-finish.js`、`src/asset-catalog.js`、`src/asset-renderer.js`、`src/object-bindings.js`、`src/object-app-view.js`、`src/world-builder.js`、`src/custom-world-store.js`、`src/layout-snapshot.js`、`src/layout-store.js`、`src/index.html`、收件箱、脚本、依赖或 `docs/` 文档。
+
+### 3. 核心设计规范
+
+1. **驱动替换与 4 种差异化动作姿态（`src/entry.js`）**：
+   - 使用 `agentDirector = createAgentDirector(studio)` 取代原有仅支持 0..1 往返开会的 `b.route`/`b.f` 硬编码。
+   - `animateBots(t, dt)` 每帧调用 `agentDirector.step(dt)`，读取每位成员快照 `{ state, x, z, yaw, moving }` 更新 `g.position.set(x, 0, z)` 与平滑旋转 `g.rotation.y`：
+     - `walking`：迈腿摆臂、身体上下起伏、脚下投影可见；
+     - `meeting`：入座姿态（手臂前倾、双腿坐姿、`shade.visible = false`）；
+     - `inspecting`：站立在目标房间或物件前，身体微倾、头部缓慢左右端详点头、单手轻幅示意，明显区别于普通待机；
+     - `working`：保持原有工位轻摆待机姿态；
+     - 成员被选中且静止时仍平滑面向镜头挥手致意。
+   - `gather()` 统一调用 `agentDirector.gatherMeeting()` / `agentDirector.dismissMeeting()`，全员抵达时保持原有完成 `banner` 提示；`rebuild()` 与 `syncWorldViews()` 统一调用 `agentDirector.syncWorld(studio)`（仅在合法世界时同步）。
+   - 进入布置模式 `setMode(true)`、恢复布局、新建/移除房间或物件前，检查 `agentDirector.isMeeting() || !agentDirector.isSettled()`（若成员正在开会或在路上，提示先等成员停稳或返回工位）。
+2. **克制的成员派遣与召回交互**：
+   - **成员详情面板**（`inspect(agentId, true)`）：
+     - 状态框展示实时 `agentState.statusText`（例如在工位显示原任务、在路上显示前往提示、在查看自定义工坊或实验终端显示 `正在查看「工坊 1」的实验终端`）；
+     - 若成员当前不在自己工位且未开会，显示「回到工位」按钮（`data-action="recall-bot:<agentId>"`）；
+     - 提供紧凑按钮行「派去查看」列出除当前所在房外的其他非会议室房间（含用户新建自定义工坊！`data-action="send-bot:<agentId>:<roomId>"`）。
+   - **房间与目录物件详情面板**：
+     - 非会议室房间详情面板增加「派成员来查看」（`data-action="visit-room:<roomId>"`）；
+     - 目录物件详情面板增加「派成员来查看」（`data-action="visit-object:<objectId>"`）；
+     - 自动选择首个不在目标处且空闲的成员（优先 `agent-yaya`，若忙碌或已在目标处则顺延选下一位空闲成员），调用 `dispatchToRoom` / `dispatchToObject` 并通过 `banner` 提示「正在派 <成员名> 前往 <目标>…」，点击后如详情面板仍打开则刷新状态文案。
+   - **缩放隔离 `isolated`**：查看单个成员时聚焦其当前所在的有效房间（`agentState.currentRoomId`），查看房间时保持当前位于该房间内的所有成员可见（包括前来访问的客座成员！）。
+
+### 4. 测试与验收标准
+
+1. **单元测试**：`tests/agent-navigation.test.js` 补充 `R1-1` 删房后 `currentRoomId` 合法性回归测试；`npm.cmd run check` 全部通过并构建成功。
+2. **隔离浏览器端到端实测（由 Planner 在验收阶段执行）**：
+   - 新建「工坊 1」并放入「实验终端」-> 在「实验终端」详情点「派成员来查看」-> 观察 `banner` 提示并推进等待成员沿木桥抵达「工坊 1」-> 打开该成员详情确认 `statusText` 更新为正在查看实验终端且展示「回到工位」按钮 -> 点「回到工位」确认安全返回；
+   - 测试「召集开会」与「返回工位」往返全员归位正常、布置模式/昼夜切换/竖屏零回归、控制台零异常。
