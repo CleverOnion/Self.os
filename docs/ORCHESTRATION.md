@@ -118,16 +118,14 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - **更新时间**：2026-12-30
 - **交出方 Planner**：Antigravity · Gemini Neon（高推理）
-- **预期接手方**：当前值班 Planner 或额度重置后的 Codex · GPT-6.3-Astra
-- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-gen`（已关联公开仓库 `https://github.com/CleverOnion/Self.os`，`main` 与 `phase1/world-gen` 均已推送）
-- **当前最新功能提交**：`d749e64`（`feat: WG-03 接入自由拖拽防碰撞与多房间无碰撞布局存档`，其后紧跟本轮收尾文档提交）
+- **预期接手方**：当前值班 Planner（继续派发 MA-01）或额度重置后的 Codex · GPT-6.3-Astra
+- **工作目录与分支**：`F:\code\new\Self.os` · `main`（已关联公开仓库 `https://github.com/CleverOnion/Self.os`，即将切出 `phase1/modular-assets` 执行 P1.4）
+- **当前最新功能提交**：`d749e64`（P1.3 全部提交已 fast-forward 合入 `main` 并推送 `origin/main`）
 - **本次规划与编排已完成事项**：
-  1. 将 P1.2 `phase1/world-save` fast-forward 合入 `main`，经用户授权创建并关联公开仓库 `https://github.com/CleverOnion/Self.os`，推送 `main` 与 `phase1/world-gen`。
-  2. 在 `phase1/world-gen` 通过 Orca Run `run_c2b5978ba6bd` 连续跑通 **P1.3 全部三项任务（WG-01 + WG-02 + WG-03）全闭环**：
-     - **WG-01（`cdc2969`）**：扩展 `src/world.js` 与新增 `src/world-geometry.js`，独立 Reviewer `APPROVED`，62/62 通过。
-     - **WG-02（`1d95b34`）**：新增 `src/room-builder.js` 与 `roomFabricFor`，改造 `src/entry.js` 动态生成房间与连桥；R1 检出 R1-1~R1-4 全部修复通过复审，69/69 通过，隔离浏览器完成默认 4 岛回归 + 第 5 座木工坊昼夜/拖拽/零污染实测。
-     - **WG-03（`d749e64`）**：升级 `src/layout-snapshot.js` 为无碰撞多房间快照，改造 `src/entry.js` 自由拖拽防碰撞与碰撞提示；独立 Reviewer `APPROVED`，73/73 通过并构建，隔离浏览器完成跨象限拖拽保存、圆岛碰撞阻挡、碰撞存档保护态与旧布局迁移 4 组实测，控制台零异常。
-- **尚未解决 / 待用户拍板事项**：
-  - `phase1/world-gen`（P1.3 全里程碑）已验收完成，待用户确认是否 fast-forward 合入 `main` 并推送 `origin/main`。
-  - 下一项可选方向：P1.4（模块化家具与设备复用）、P1.5（画布内建造/撤销）、或优先做一个轻量产品体验项「研究室 3D 可点击收件箱物件」。
-- **下一步建议**：与用户确认将 `phase1/world-gen` 合入 `main` 并推送远端后，再按用户选择的下一里程碑切分支、起草任务书并通过 Orca 派发。
+  1. 将 P1.3（`phase1/world-gen`：WG-01 `cdc2969` + WG-02 `1d95b34` + WG-03 `d749e64`）fast-forward 合入 `main` 并推送至 `origin/main`。
+  2. 完成 **P1.4（模块化家具与设备复用）** 立项与拆解，编写 [2026-12-30-p1-4-modular-assets.md](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（MA-01 纯数据资产目录 + `world.js` 房间物件索引；MA-02 3D 模块化资产渲染工厂与物件点击检视），并起草完成自包含的 **MA-01 任务书**。
+  3. 同步更新 [STATUS.md](STATUS.md)、[ROADMAP.md](ROADMAP.md) 与本交接快照。
+- **尚未解决 / 待推进事项**：
+  - 从最新 `main` 切出 `phase1/modular-assets` 分支，通过 Orca 派发 Developer（`antigravity` / `gemini-helium`）执行 **MA-01**，交付后按方案 A 派发独立只读 Reviewer 审查。
+  - MA-01 验收通过后再细化并派发 MA-02，并在隔离浏览器完成 4 岛回归 + 多房间复用资产与点击检视实测。
+- **下一步建议**：确认用户同意启动后，切出 `phase1/modular-assets` 并直接通过 Orca 派发 **MA-01**。
