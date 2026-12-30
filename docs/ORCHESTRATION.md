@@ -119,8 +119,10 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 ## 当前规划器交接快照
 
 - 2026-12-30 23:00 起因 Codex 触发会话额度上限（预计 `00:22` 重置），主会话按 D09 备用协议由 Antigravity `gemini-4-neon` 接管；额度恢复后 Codex 可随时反向接手。
-- **Phase 2 · 火花本地运行时（RT-01 ~ RT-03）已全部验收并通过本地 fast-forward 合入 `main`**（尚未推送 `origin/main`）：
-  - RT-01（`38096db`）：Codex Medium 实现与独立复审（R1 发现末批写失败版本冲突，引入 `storageBlocked` 后 R2 `APPROVED`）。
-  - RT-02（`9dadd6d`）：Codex 达限后停止原 worker，按 D09 备用由 Gemini Helium Medium 实现、Gemini Neon Medium 独立复审（R1 查出 `?preview=1` 隔离、硬编码房间/工位、非运行态 3D 动作与工位指示 3 项阻塞，修复补测后 R2 `APPROVED`）。
-  - RT-03：完成真实进程无网页运行/暂停跨重启/强杀续跑/结果唯一/取消跨重启验收（`458 / 453 / 139`），以及隔离浏览器双页同步、开会并行、断线重连、`?preview=1` 与静态版零请求、桌面与 `390×844` 夜间竖屏验收；全量 `npm.cmd run check` 159/159 通过，控制台零错误。
-- 下一步：等待用户确认是否体验 `npm.cmd run studio`（`http://127.0.0.1:5174/`）、是否将 Phase 2 首项成果推送到 `origin/main`，并讨论 Phase 2 后续任务或进入 Phase 3（感知与记忆）。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
+- **Phase 2 · 火花本地运行时（RT-01 ~ RT-03，`a4fb30d`）** 已验收、合入并推送 `origin/main`。
+- **Phase 3 · 感知与记忆（PM-01 ~ PM-03）已全部验收并本地 fast-forward 合入 `main`**（尚未推送 `origin/main`）：
+  - 设计检查（Gemini Neon Medium）提前闭环 3 项 P0（推断语义指纹与 `delete_all` 级联清理、研究室双工位 2D 标签防重叠、记忆坏档与 `/api/spark` 隔离）及 2 项 P1 契约，写入 `627577c`。
+  - PM-01（`53d8c46`）：Gemini Helium Medium 按 TDD 实现 `memory-inference.js`、`memory-store.js` 与 `/api/memory` 路由，Gemini Neon Medium 独立复审首轮 `APPROVED`（169/169）。
+  - PM-02（`7069dde`）：Gemini Helium Medium 按 TDD 实现 `memory-view.js` 与研究室双工位接入，Gemini Neon Medium 独立复审首轮查出 2 项阻塞（复用卡片陈旧闭包预填、409 冲突提示被刷新清空），修复补测后 R2 `APPROVED`（178/178）。
+  - PM-03：完成真实进程去重/崩溃重启/纠错传播/撤权 403 持久化验收，以及隔离浏览器芽芽分享/`.md` 上传/收件箱桥接/撤权、布丁事实推断分离/出处定位/更正/否决、双标签桌面与 `390×844` 夜间零重叠、断线重连、`?preview=1` 零请求验收；全量 `npm.cmd run check` 178/178 通过，控制台零错误。
+- 下一步：等待用户确认是否体验 Phase 3（`npm.cmd run studio`，`http://127.0.0.1:5174/`）、是否将 Phase 3 推送至 `origin/main`，以及讨论 **Phase 4 · 创造环境** 范围与授权边界。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
