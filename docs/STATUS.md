@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- **Phase 1 已完成并合入 `main`**。Phase 2 在 `phase2/agent-runtime` 完成了 [P2-00 接入审查](ROADMAP.md#p2-00-接入审查)。首项任务待定，运行时代码尚未开始。
+- **Phase 1 已完成并合入 `main`**。Phase 2 已确定首项任务为火花的本地迷宫批量实验。在 `phase2/agent-runtime` 按[实施计划](superpowers/plans/2026-12-30-spark-runtime.md)推进 RT-01 至 RT-03。
 - 主会话使用 Codex。编码和独立审查分别通过 Orca 派发 Codex Medium，明确指定推理档位，见[交接快照](ORCHESTRATION.md)。
 - `npm.cmd run dev` 启动[本地工作室](http://127.0.0.1:5173/)，`npm.cmd run check` 运行测试与构建。世界和实验记录在当前浏览器保存。角色动作是本地演示，尚无后台 Agent、跨设备同步、连接器或自动发布。
 
