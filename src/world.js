@@ -88,6 +88,7 @@ export function indexWorld(world) {
   }
   check(hub, 'missing meeting room')
   const island = id => rooms.has(id) && id !== hub.id
+  for (const id of legacyIds) check(island(id), 'missing legacy room ' + id)
   for (const station of world.stations) {
     check(island(station.roomId), station.id + ' roomId')
     coordinates(station, station)
@@ -123,5 +124,32 @@ export function indexWorld(world) {
     bridges.set(bridge.fromId, bridge)
   }
   check(bridges.size === rooms.size - 1, 'missing bridge')
-  return { rooms, stations, agents, desks, board, hub, bridges }
+  const defaults = new Map(world.rooms.map(({id,x,z}) => [id,{x,z}]))
+  return { rooms, stations, agents, desks, board, hub, bridges, defaults }
+}
+
+// self-studio-3d-v2 stores anonymous pairs. Only this boundary knows the old order.
+const legacyIds = ['room-research','room-design','room-dev','room-lab']
+
+export function legacyLayout(index) {
+  return legacyIds.map(id => {
+    const {x,z} = index.rooms.get(id)
+    return [x,z]
+  })
+}
+
+export function applyLayout(index, portrait, saved) {
+  const valid = Array.isArray(saved) && saved.length === legacyIds.length && legacyIds.every((id,i) => {
+    const pair = saved[i], home = index.defaults.get(id)
+    if (!Array.isArray(pair) || pair.length !== 2) return false
+    const [x,z] = pair
+    return Number.isFinite(x) && Number.isFinite(z) && Math.abs(x) <= 14 && Math.abs(z) <= 12
+      && x * home.x > 0 && z * home.z > 0
+  })
+  legacyIds.forEach((id,i) => {
+    const room = index.rooms.get(id)
+    const home = index.defaults.get(id)
+    room.x = valid ? saved[i][0] : portrait ? Math.sign(home.x)*3.53 : home.x
+    room.z = valid ? saved[i][1] : portrait ? Math.sign(home.z)*7.45 : home.z
+  })
 }

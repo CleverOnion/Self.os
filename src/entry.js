@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
+import {createWorld, indexWorld, applyLayout, legacyLayout} from './world.js'
 import {studioLight, roomFabrics, paintWood, paintRug, paintWindow} from './studio-finish.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
@@ -13,7 +14,9 @@ sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
 Object.assign(sun.shadow.camera,{top:13,bottom:-13,left:-13,right:13,near:.1,far:43});sun.shadow.normalBias=.018;sun.shadow.bias=-.00024
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),pi=Math.PI,tau=pi*2,{sin,cos}=Math
 const cream=0xfff4dd,white=0xfffdf7,oak=0xd99352,light=0xf3ba76,wood=0xab6037,dark=0x473438,black=0x202931,gold=0xffb51b,red=0xff6240,mint=0x49bc94,blue=0x508ef8,lilac=0xae8aff,pink=0xf085a8
-const rooms=[],bots=[],paths=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
+const studio=createWorld(), index=indexWorld(studio), hubId=index.hub.id
+const roomViews=new Map(), botViews=new Map(), paths=new Map()
+const bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
 let seed=329;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
 function put(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,x,y,z,yaw=0){const o=put(p,new T.Group(),x,y,z);o.rotation.y=yaw;return o}
@@ -222,21 +225,9 @@ function stool(p,x,z,c,y=.48,r=.36){
  cy(p,oak,x,y-.083,z,r,.12);cy(p,c,x,y,z,r+.01,.11)
  ring(p,c,x,y,z,r-.028,.055)
 }
-const team=[
- ['芽芽','研究员',mint,0,'在整理关于植物生长的观察笔记','从自然里找适合做成互动作品的规律。'],
- ['布丁','知识管理员',gold,0,'在给灵感笔记分类','整理研究资料，给作品补上来源和标签。'],
- ['葡萄','设计师',lilac,1,'在打样海报的颜色','负责配色、构图和交互作品的视觉细节。'],
- ['橘子','产品经理',0xff712c,1,'在白板上整理创作计划','把大家的想法整理成可以动手做的计划。'],
- ['蓝鲸','开发者',0x388bff,2,'在调试星轨的运行速度','把设计和数学公式写成可互动的程序。'],
- ['火花','实验员',0xff6582,3,'在观察温室里的新芽','用不同参数测试作品，寻找意料之外的变化。']
-]
-const config=[
- ['研究室',-5.48,-4.29,.36,0xb5dfc1,0x339b76],
- ['设计室',5.48,-4.29,-.36,0xe1cefa,0x9a74d3],
- ['开发室',-5.48,4.53,.36,0xb4daf4,0x4989d3],
- ['实验室',5.48,4.53,-.36,0xffcfbc,0xea7343]
-]
-function floor(g,i){
+// Theme selects a decoration recipe only. Entity relationships use stable IDs.
+const styles={research:0,design:1,dev:2,lab:3}
+function floor(g,i,model){
  box(g,0xc37940,0,-.28,0,5.55,.52,3.85,.15)
  box(g,0xf2b872,0,-.17,0,5.59,.32,3.9,.105)
  for(let k=0;k<10;k++){let z=-1.733+k*.385
@@ -248,13 +239,13 @@ function floor(g,i){
  surface(g,texture((c,w,h)=>paintRug(c,w,h,fabric),768,352),fabric.x,.011,.57,fabric.width,1.62,true)
  // Recessed trim around each miniature plinth.
  box(g,wood,0,-.424,0,5.53,.043,3.83,.02)
- box(g,config[i][5],0,-.306,1.93,1.08,.205,.068,.021)
+ box(g,model.accent,0,-.306,1.93,1.08,.205,.068,.021)
  for(let j=-1;j<=1;j++)ball(g,cream,j*.13,-.307,1.968,.029)
  let side=i%2?1:-1
- box(g,config[i][4],0,1.38,-1.84,5.55,2.92,.205,.1)
+ box(g,model.wall,0,1.38,-1.84,5.55,2.92,.205,.1)
  box(g,white,0,.14,-1.68,5.51,.23,.13,.02)
- box(g,config[i][4],side*2.68,1.36,-1, .209,2.88,1.85,.095)
- box(g,config[i][4],side*2.68,.39,.63,.21,.77,1.51,.072)
+ box(g,model.wall,side*2.68,1.36,-1, .209,2.88,1.85,.095)
+ box(g,model.wall,side*2.68,.39,.63,.21,.77,1.51,.072)
  box(g,light,side*2.68,.796,.61,.24,.074,1.47)
  box(g,cream,0,2.84,-1.84,5.54,.085,.234,.036)
  box(g,cream,side*2.68,2.805,-.96,.24,.082,1.84,.034)
@@ -294,12 +285,16 @@ function clocks(g,x,y){
  for(let i=0;i<12;i++)ball(g,black,x+.252*cos(i*pi/6),y+.252*sin(i*pi/6),-1.566,.016)
  rod(g,black,V(x,y,-1.55),V(x-.11,y+.086,-1.55));rod(g,black,V(x,y,-1.55),V(x+.092,y+.19,-1.55),.016)
 }
-function room(i){
- const [name,x,z,yaw]=config[i],g=group(scene,x,0,z,yaw)
- g.userData.room=i
- floor(g,i)
+function room(model){
+ const {id,x,z,yaw}=model, i=styles[model.theme], g=group(scene,x,0,z,yaw)
+ g.userData.room=id
+ floor(g,i,model)
+ for(const station of studio.stations){
+  if(station.roomId!==id)continue
+  const item=index.desks.get(station.id)
+  desk(g,station.x,station.z,item.width,item.screen,item.accent)
+ }
  if(i<2){
-  desk(g,-.95,-.78,2, i===0?6:3,i?lilac:mint);desk(g,1.16,-.78,2,i?8:1,i?red:gold)
   if(!i){
    windowArt(g,-.9,2.08,-1.66,2.18,1.04)
    shelf(g,-2.19,-1.36,.79);plant(g,-2.19,2.445,-1.27,.41)
@@ -317,7 +312,7 @@ function room(i){
    lamp(g,.08,.924,-.83,gold)
   }
  }else if(i===2){
-  desk(g,.12,-.77,3.34,4,red);mug(g,1.55,.93,-.65,mint)
+  mug(g,1.55,.93,-.65,mint)
   cabinet(g,-2.034,-.96,.86);box(g,black,-2,1.4,-.99,.69,.87,.49,.05)
   for(let j=0;j<2;j++){ring(g,0x59e3e6,-2,1.22+.36*j,-.735,.147,.021).rotation.x=pi/2;cy(g,blue,-2,1.22+.36*j,-.73,.1,.03).rotation.x=pi/2}
   poster(g,-1.87,2.287,-1.68,.86,.58,5)
@@ -332,7 +327,7 @@ function room(i){
  }else{
   windowArt(g,1.16,2,-1.666,2.24,1.11)
   poster(g,-1.3,2.07,-1.67,1.48,.91,7)
-  desk(g,-.46,-.74,2.84,6,mint);cabinet(g,1.81,-.78,1.25)
+  cabinet(g,1.81,-.78,1.25)
   for(let k=0;k<2;k++)plant(g,1.92+k*.33,.973,-.74,.54-.1*k,[red,gold][k])
   for(let k=0;k<3;k++){let x=-1.48+.19*k;cy(g,[blue,pink,mint][k],x,1.055,-.5,.073,.27);cy(g,white,x,1.24,-.5,.057,.12)}
   plant(g,2,0,1.1,1.11,white)
@@ -342,10 +337,10 @@ function room(i){
  }
  equipment(g,i)
  batch(g)
- let r={g,name,index:i};rooms.push(r)
+ roomViews.set(id,{model,g})
 }
-for(let i=0;i<4;i++)room(i)
-const hub=group(scene);hub.userData.room=4
+for(const model of studio.rooms)if(model.id!==hubId)room(model)
+const hub=group(scene);hub.userData.room=hubId
 shadow(hub,0,-.671,.03,7.2,7,.4)
 cy(hub,oak,0,-.251,0,2.67,.43,2.58,64)
 cy(hub,0xffd195,0,-.056,0,2.67,.12,2.67,64)
@@ -355,27 +350,27 @@ shadow(hub,0,.056,0,3.73,3.36)
 cy(hub,wood,0,.354,0,.45,.61,.61)
 cy(hub,light,0,.72,0,1.12,.14,1.11,48);cy(hub,0xffe7b4,0,.807,0,1.123,.052,1.124,48)
 plant(hub,0,.835,0,.52,cream)
-const chairs=[-1.61,-2.61,2.61,1.61,-.565,.565]
-for(let i=0;i<6;i++){
- const a=chairs[i],seat=group(hub,0,0,0,a)
- stool(seat,0,1.531,team[i][2],.4,.29)
+for(const agent of studio.agents){
+ const seat=group(hub,0,0,0,agent.seat)
+ stool(seat,0,1.531,agent.color,.4,.29)
  box(seat,white,0,.847,.833,.32,.03,.226,.01)
- box(seat,team[i][2],0,.868,.907,.22,.014,.035,0)
+ box(seat,agent.color,0,.868,.907,.22,.014,.035,0)
 }
-const whiteboard=group(hub,0,0,-2.04)
+const whiteboard=group(hub,index.board.x,0,index.board.z)
 for(let x of [-.89,.89])rod(whiteboard,wood,V(x,0,.12),V(x,2,-.06),.055)
 box(whiteboard,oak,0,1.428,0,2.133,1.196,.108,.077)
 panel(whiteboard,0,1.43,.058,2,1.09,art[0])
 plant(hub,1.51,.02,-1.68,.72,white);plant(hub,-1.51,.02,-1.68,.73,red)
 batch(hub)
-rooms.push({g:hub,name:'会议室',index:4})
-let bridgeLayer=group(scene),meeting=false,night=false,edit=false,selected=-1,meetingTime=0,clock=0
-const spawnX=[-.86,1.18,-.975,1.14,.1,-.4]
+roomViews.set(hubId,{g:hub,model:index.hub})
+const rooms=[...roomViews.values()]
+let bridgeLayer=group(scene),meeting=false,night=false,edit=false,selected=null,meetingTime=0,clock=0
 const eyeMat=new T.MeshBasicMaterial({color:0xd1ffff})
-function buildBot(i){
- const [name,role,c,idx]=team[i],g=group(scene),torso=group(g),head=group(torso,0,1.075,0)
+function buildBot(agent,i){
+ const {id,color:c}=agent,station=index.stations.get(agent.stationId)
+ const g=group(scene),torso=group(g),head=group(torso,0,1.075,0)
  const arms=[],legs=[],eyes=[]
- g.userData.bot=i
+ g.userData.bot=id
  // Satin ceramic shells, inset glass, antenna and mechanics.
  const shell=ceramic(c)
  box(head,shell,0,0,0,.924,.745,.729,.209)
@@ -397,34 +392,35 @@ function buildBot(i){
   box(f,white,0,-.286,.038,.21,.042,.294,.018)
  }
  for(let k=-3;k<=3;k++)ball(head,eyeMat,k*.018,-.077+k*k*.003,.425,.014)
- for(let n of (i===0?[-1,1]:[0])){
+ for(let n of (id==='agent-yaya'?[-1,1]:[0])){
   rod(head,dark,V(.139*n,.33,0),V(.248*n,.512,0),.018)
-  ball(head,i===4?gold:c,.248*n,.524,0,.064)
+  ball(head,id==='agent-whale'?gold:c,.248*n,.524,0,.064)
  }
- if(i===2||i===4){
+ if(id==='agent-grape'||id==='agent-whale'){
   ring(head,dark,0,.006,0,.476,.038).rotation.x=0
   for(let j of [-1,1]){cy(head,black,j*.508,-.01,0,.203,.11).rotation.z=pi/2
   cy(head,c,j*.566,-.01,0,.163,.038).rotation.z=pi/2}
  }
- if(i===5){for(let j of [-1,1]){let ear=ball(head,c,.266*j,.413,0,.103,.216,.093);ear.rotation.z=-j*.26}}
+ if(id==='agent-spark'){for(let j of [-1,1]){let ear=ball(head,c,.266*j,.413,0,.103,.216,.093);ear.rotation.z=-j*.26}}
  box(torso,cream,0,.487,0,.541,.47,.423,.121)
  cy(torso,c,0,.698,0,.206,.058);box(torso,c,0,.491,.216,.25,.115,.052,.023)
  ball(torso,white,0,.496,.244,.034)
  const shade=shadow(g,0,.018,.04,1.12,.78,.7)
- g.traverse(o=>{if(o.isMesh)o.castShadow=false});const robot={i,g,head,torso,arms,legs,eyes,idx,shade,f:0}
+ g.traverse(o=>{if(o.isMesh)o.castShadow=false})
+ const robot={agent,station,i,g,head,torso,arms,legs,eyes,shade,f:0}
+ botViews.set(id,robot)
  bots.push(robot)
 }
-for(let i=0;i<6;i++)buildBot(i)
-function world(i,x,z){return rooms[i].g.localToWorld(V(x,0,z))}
+studio.agents.forEach(buildBot)
+function world(id,x,z){return roomViews.get(id).g.localToWorld(V(x,0,z))}
 function rebuild(){
  render.shadowMap.needsUpdate=true;
  bridgeLayer.traverse(o=>{if(o.isMesh&&(o.material===standard||o.material===bulbs))o.geometry.dispose()})
  scene.remove(bridgeLayer);bridgeLayer=group(scene)
- paths.length=0
- for(let i=0;i<4;i++){
-  let side=i%2?-1:1
-  const gate=world(i,i<2?side*1.65:side*2.77,i<2?1.926:.115)
-  let exit=world(i,i<2?side*1.65:side*3.11,i<2?2.18:.115)
+ paths.clear()
+ for(const bridge of studio.bridges){
+  const {fromId,approach}=bridge
+  const gate=world(fromId,bridge.gate.x,bridge.gate.z)
   let end=gate.clone().normalize().multiplyScalar(2.53)
   let len=gate.distanceTo(end),angle=Math.atan2(gate.x-end.x,gate.z-end.z)
   let mid=end.clone().lerp(gate,.5)
@@ -443,26 +439,27 @@ function rebuild(){
    }
    box(p,light,v*.493,.211,0,.075,.075,Math.max(.2,len-.12))
   }
-  paths.push({gate,end,exit,len})
+  paths.set(fromId,{gate,end,approach:world(fromId,approach.x,approach.z)})
  }
  batch(bridgeLayer)
  for(let b of bots){
-  const {i,idx}=b,r=rooms[idx],x=spawnX[i],a=chairs[i],pa=paths[idx]
-  const start=world(idx,x,.32),lane=world(idx,x,1.06),target=V(1.51*sin(a),0,1.51*cos(a))
+  const {station,agent}=b, {roomId}=station, x=station.x+station.standX, a=agent.seat
+  const r=roomViews.get(roomId), pa=paths.get(roomId)
+  const start=world(roomId,x,station.z+station.standZ),lane=world(roomId,x,1.06),target=V(1.51*sin(a),0,1.51*cos(a))
   const near=pa.end.clone().multiplyScalar(.891)
   let bend=near.clone().add(target).normalize().multiplyScalar(2.05)
-  let points=[start,lane,world(idx,idx<2?(idx%2?-1:1)*1.65:(idx%2?-1:1)*2.34,idx<2?1.345:.58),pa.gate,pa.end,near,bend,target]
+  const points=[start,lane,pa.approach,pa.gate,pa.end,near,bend,target]
   b.route=new T.CatmullRomCurve3(points);b.duration=b.route.getLength()/2.8
-  b.startAngle=r.g.rotation.y+(i%2?-.105:.12);b.endAngle=Math.atan2(-target.x,-target.z)
+  b.startAngle=r.g.rotation.y+station.yaw;b.endAngle=Math.atan2(-target.x,-target.z)
  }
 }
-const offsets=[.53,.01,.02,.54,.26,.32]
+
 function animateBots(t,dt){
  let arrived=true
  for(let b of bots){
   const {i,g,head,arms,legs,torso,eyes}=b
   const before=b.f
-  if(t-meetingTime>(meeting?offsets[i]:.56-offsets[i]))b.f=T.MathUtils.clamp(b.f+(meeting?1:-1)*dt/b.duration,0,1)
+  if(t-meetingTime>(meeting?b.agent.delay:.56-b.agent.delay))b.f=T.MathUtils.clamp(b.f+(meeting?1:-1)*dt/b.duration,0,1)
   let walk=b.f!==before&&b.f>0&&b.f<1
   if(b.f!==(meeting?1:0))arrived=false
   let wave=sin(t*2.45+i*2.1),stride=sin(t*12+i)
@@ -471,14 +468,14 @@ function animateBots(t,dt){
   let yaw=b.f>.5?b.endAngle:b.startAngle
   if(walk){let tan=b.route.getTangentAt(b.f);yaw=Math.atan2(tan.x,tan.z)+(meeting?0:pi)}
   else yaw+=.11*wave
-  if(selected===i&&!walk)yaw=angle;g.rotation.y+=Math.atan2(sin(yaw-g.rotation.y),cos(yaw-g.rotation.y))*Math.min(1,dt*12)
+  if(selected===b.agent.id&&!walk)yaw=angle;g.rotation.y+=Math.atan2(sin(yaw-g.rotation.y),cos(yaw-g.rotation.y))*Math.min(1,dt*12)
   torso.position.y=seated?.184:walk?.068*Math.abs(stride):.016*wave
   head.rotation.z=walk?stride*.072:wave*.056
   head.rotation.y=.19*sin(t*1.25+i*2.9)
   head.rotation.x=.071*sin(t*1.64+i*.73)
   for(let j=0;j<2;j++){
    eyes[j].scale.y=(t+i*.73)%3.745<.108?.011:.105
-   let sign=j?1:-1,hand=selected===i&&j===0
+   let sign=j?1:-1,hand=selected===b.agent.id&&j===0
    arms[j].rotation.z=sign*(hand?2.46+.33*sin(8*t):.21+.16*wave)
    arms[j].rotation.x=hand?0:walk?.67*sign*stride:seated?-1.15:-.35-.26*cos(t*2+i+j)
    legs[j].rotation.x=walk?-.73*sign*stride:seated?-1.27:0
@@ -494,9 +491,17 @@ const icon=k=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentC
 $$('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.i)))
 const labels=$('#labels'),map=$('#map'),dialog=$('dialog')
 const hex=n=>'#'+n.toString(16).padStart(6,'0')
-rooms.forEach((r,i)=>{r.tag=document.createElement('button');r.tag.className='badge'+(i===4?' hub':'');r.tag.style.setProperty('--color',i===4?'#ff813a':hex(config[i][5]));r.tag.textContent=r.name;r.tag.dataset.action='room'+i;labels.append(r.tag)})
+for(const r of rooms){
+ const {id,name,accent}=r.model
+ r.tag=document.createElement('button')
+ r.tag.className='badge'+(id===hubId?' hub':'')
+ r.tag.style.setProperty('--color',hex(accent))
+ r.tag.textContent=name
+ r.tag.dataset.action='room:'+id
+ labels.append(r.tag)
+}
 let tip=document.createElement('span');tip.id='tip';tip.hidden=true;labels.append(tip)
-let W,H,scale=1,zoom=1,targetZoom=1,angle=0,aGoal=0,elev=.56,eGoal=.56,centre=V(0,1.03,0),goal=centre.clone(),hover=-1,focus=-1,now=0,settled=true,drag=null,notice,modeTimer
+let W,H,scale=1,zoom=1,targetZoom=1,angle=0,aGoal=0,elev=.56,eGoal=.56,centre=V(0,1.03,0),goal=centre.clone(),hover=null,focus=null,now=0,settled=true,drag=null,notice,modeTimer
 let mobile=()=>W<760&&H>W
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n))
 function layout(){
@@ -521,18 +526,22 @@ function projected(p){p.project(camera);return [(p.x+1)*W/2,(1-p.y)*H/2]}
 function placeTags(){
  let used=[]
  for(let r of rooms){
-  let [x,y]=projected(r.g.position.clone());if(r.index!==4&&cos(angle)*r.g.position.z+sin(angle)*r.g.position.x<-.25){
+  let [x,y]=projected(r.g.position.clone());if(r.model.id!==hubId&&cos(angle)*r.g.position.z+sin(angle)*r.g.position.x<-.25){
    y-=scale*zoom*(2.865*cos(elev)+2.04*sin(elev))+(mobile()?17:24)
-  }else y+=scale*zoom*(r.index===4?2.7:2.28)*sin(elev)+11
-  let visible=zoom<1.68&&!(selected>=0||focus>=0)&&x>28&&x<W-28&&y>(mobile()?115:80)&&y<H-73&&used.every(p=>Math.abs(x-p[0])>81||Math.abs(y-p[1])>30)
+  }else y+=scale*zoom*(r.model.id===hubId?2.7:2.28)*sin(elev)+11
+  let visible=zoom<1.68&&!selected&&!focus&&x>28&&x<W-28&&y>(mobile()?115:80)&&y<H-73&&used.every(p=>Math.abs(x-p[0])>81||Math.abs(y-p[1])>30)
   if(visible)used.push([x,y])
   r.tag.hidden=!visible;r.tag.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0) translate(-50%,0)'
  }
- tip.hidden=hover<0||!!drag||edit||!$('#inspector').hidden
- if(!tip.hidden){let [x,y]=projected(bots[hover].g.position.clone().add(V(0,1.9,0)));tip.style.left=x+'px';tip.style.top=y+'px';tip.textContent=team[hover][0]+' · '+team[hover][1]}
+ tip.hidden=!hover||!!drag||edit||!$('#inspector').hidden
+ if(!tip.hidden){
+  const {agent,g}=botViews.get(hover)
+  const [x,y]=projected(g.position.clone().add(V(0,1.9,0)))
+  tip.style.left=x+'px';tip.style.top=y+'px';tip.textContent=agent.name+' · '+agent.role
+ }
 }
 function banner(text='',timeout=0){clearTimeout(notice);$('#banner').textContent=text;$('#banner').hidden=!text;if(timeout)notice=setTimeout(()=>banner(),timeout)}
-function closePanel(){dialog.close();$('#inspector').hidden=true;selected=-1;focus=-1}
+function closePanel(){dialog.close();$('#inspector').hidden=true;selected=null;focus=null}
 function fit(reset=true){
  closePanel()
  if(reset){aGoal=Math.round(aGoal/tau)*tau;eGoal=mobile()?.81:.56}
@@ -542,20 +551,21 @@ function fit(reset=true){
  targetZoom=Math.min(1,(mobile()?14.6:18.5)/w,(mobile()?20.4:14.1)/d)
  if(!reset)targetZoom*=Math.min(1,10/((Math.abs(cos(aGoal))*d+Math.abs(sin(aGoal))*w)*sin(eGoal)+3*cos(eGoal)))
 }
-function defaults(){
- for(let i=0;i<4;i++)rooms[i].g.position.set(mobile()?Math.sign(config[i][1])*3.53:config[i][1],0,mobile()?Math.sign(config[i][2])*7.45:config[i][2])
+const layoutKey=()=> 'self-studio-3d-v2'+(mobile()?'-p':'')
+function positionRooms(saved){
+ applyLayout(index,mobile(),saved)
+ for(const {g,model} of rooms)g.position.set(model.x,0,model.z)
  rebuild()
 }
 function readLayout(){
- defaults()
- try{
- let saved=JSON.parse(localStorage.getItem('self-studio-3d-v2'+(mobile()?'-p':'')))
- if(saved&&saved.length===4&&saved.every(([x,z],i)=>Number.isFinite(x)&&Number.isFinite(z)&&Math.abs(x)<=14&&Math.abs(z)<=12&&x*config[i][1]>0&&z*config[i][2]>0)){
-  saved.forEach(([x,z],i)=>rooms[i].g.position.set(x,0,z));rebuild()
- }
- }catch{}
+ let saved
+ try{saved=JSON.parse(localStorage.getItem(layoutKey()))}catch{}
+ positionRooms(saved)
 }
-function persist(){try{localStorage.setItem('self-studio-3d-v2'+(mobile()?'-p':''),JSON.stringify(rooms.slice(0,4).map(r=>[r.g.position.x,r.g.position.z])))}catch{banner('布局已更新，本次未能保存在浏览器中',3200)}}
+function persist(){
+ try{localStorage.setItem(layoutKey(),JSON.stringify(legacyLayout(index)))}
+ catch{banner('布局已更新，本次未能保存在浏览器中',3200)}
+}
 function setMode(v){
  if(v&&(meeting||!settled)){banner('请先让成员回到工位，再移动房间',2600);return}
  edit=v;document.body.classList.toggle('edit',v)
@@ -588,18 +598,31 @@ function applyLighting(){
 }
 for(let r of rooms){const l=put(r.g,new T.PointLight(0xffb859,0,5.1),0,1.97,.34);l.visible=false;glows.push(l)}
 applyLighting()
-const smallBot=i=>'<i class="mini" style="--m:'+hex(team[i][2])+'"></i>'
-function buttonList(idx=-1){return team.map(([name,job,c,j],i)=>idx===-1||idx===j?'<button class="person" data-action="bot'+i+'">'+smallBot(i)+name+'<small>'+job+'</small></button>':'').join('')}
-function inspect(i,isBot){
+const smallBot=agent=>'<i class="mini" style="--m:'+hex(agent.color)+'"></i>'
+const htmlText=text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+function buttonList(roomId){
+ return bots.filter(b=>!roomId||b.station.roomId===roomId).map(({agent})=>
+  '<button class="person" data-action="bot:'+agent.id+'">'+smallBot(agent)+htmlText(agent.name)+'<small>'+htmlText(agent.role)+'</small></button>'
+ ).join('')
+}
+function inspect(id,isBot){
  if(edit)return
- closePanel();let target=isBot?bots[i].g:rooms[i].g
- const [name,role,c,room,task,desc]=isBot?team[i]:[]
- selected=isBot?i:-1;focus=isBot?-1:i
- const roomIndex=isBot?(meeting?4:room):i
- let html=isBot?'<h2>'+smallBot(i)+' '+name+'</h2><small>'+role+' · '+rooms[roomIndex].name+'</small><p>'+desc+'</p><div class="state">'+(settled?(meeting?'讨论中 · 分享创作方案':task):'正在路上…')+'</div><button class="cta" data-action="room'+room+'">查看工位</button>':
- '<h2>'+rooms[i].name+'</h2>'+(i===4?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':buttonList(i))
+ const view=isBot?botViews.get(id):roomViews.get(id)
+ if(!view)return
+ closePanel()
+ const target=view.g, roomId=isBot?(meeting?hubId:view.station.roomId):id
+ const model=index.rooms.get(roomId)
+ selected=isBot?id:null;focus=isBot?null:id
+ let html
+ if(isBot){
+  const agent=view.agent
+  const state=settled?(meeting?'讨论中 · 分享创作方案':agent.task):'正在路上…'
+  html='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(model.name)+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(state)+'</div><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'
+ }else{
+  html='<h2>'+htmlText(model.name)+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':buttonList(id))
+ }
  $('#details').innerHTML=html;$('#inspector').hidden=false
- aGoal=Math.round(aGoal/tau)*tau+(meeting||roomIndex===4?0:config[roomIndex][3]*.67);eGoal=isBot?.41:.53
+ aGoal=Math.round(aGoal/tau)*tau+(meeting?0:model.yaw*.67);eGoal=isBot?.41:.53
  targetZoom=Math.min(4.5,(W-(mobile()?32:345))/(scale*(isBot?5.2:7.6)),(H-(mobile()?375:160))/(scale*(isBot?3.2:5.8)))
  targetZoom=Math.max(1,targetZoom)
  goal.copy(target.position);goal.y=isBot?.91:1.09
@@ -622,8 +645,8 @@ function zoomBy(k){targetZoom=clamp(targetZoom*k,.42,5)}
 document.addEventListener('click',e=>{
  let cmd=e.target.closest('[data-action]')?.dataset.action
  if(!cmd)return
- if(cmd.startsWith('bot'))inspect(+cmd.slice(3),true)
- if(cmd.startsWith('room'))inspect(+cmd.slice(4),false)
+ if(cmd.startsWith('bot:'))inspect(cmd.slice(4),true)
+ if(cmd.startsWith('room:'))inspect(cmd.slice(5),false)
  switch(cmd){
  case 'reset':fit();break
  case 'fit':fit(false);break
@@ -632,7 +655,7 @@ document.addEventListener('click',e=>{
  case 'day':changeLight();break
  case 'look':if(edit)setMode(false);else fit();break
  case 'edit':setMode(true);break
- case 'layout':defaults();persist();setMode(true);break
+ case 'layout':positionRooms();setMode(true);persist();break
  case 'gather':gather();break
  case 'inbox':case 'team':case 'help':popup(cmd);break
  case 'close':closePanel();break
@@ -665,12 +688,12 @@ map.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*.00145))}
 map.onpointerdown=e=>{
  const x=e.clientX,y=e.clientY
  map.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[x,y])
- let h=hit(x,y),target=edit&&h.room<4?rooms[h.room].g:null
- drag={x,y,sx:x,sy:y,h,target,origin:target?.position.clone(),start:level(x,y),pan:e.shiftKey||e.button!==0,moved:pointers.size>1}
+ let h=hit(x,y),target=edit&&h.room&&h.room!==hubId?roomViews.get(h.room):null
+ drag={x,y,sx:x,sy:y,h,target,origin:target?.g.position.clone(),start:level(x,y),pan:e.shiftKey||e.button!==0,moved:pointers.size>1}
 }
 map.onpointermove=e=>{
  const x=e.clientX,y=e.clientY
- if(!drag){hover=hit(x,y,true).bot??-1;map.style.cursor=edit?'move':hover>=0?'pointer':'grab';return}
+ if(!drag){hover=hit(x,y,true).bot??null;map.style.cursor=edit?'move':hover?'pointer':'grab';return}
  if(!pointers.has(e.pointerId))return
  const [lx,ly]=pointers.get(e.pointerId);pointers.set(e.pointerId,[x,y])
  if(pointers.size>=2){
@@ -679,10 +702,13 @@ map.onpointermove=e=>{
  }
  if(!drag.moved&&Math.hypot(x-drag.sx,y-drag.sy)<4)return
  drag.moved=true
- if(focus!==-1||selected!==-1){closePanel()}if(drag.pan)move(x-lx,y-ly)
+ if(focus||selected){closePanel()}if(drag.pan)move(x-lx,y-ly)
  else if(drag.target){
  let p=level(x,y).sub(drag.start).add(drag.origin),sg=Math.sign(drag.origin.x),sz=Math.sign(drag.origin.z)
- drag.target.position.set(sg*clamp(p.x*sg,mobile()?3.45:5.04,13.9),0,sz*clamp(p.z*sz,mobile()?5.45:3.25,11.9));rebuild()
+ const {model,g}=drag.target
+ model.x=sg*clamp(p.x*sg,mobile()?3.45:5.04,13.9)
+ model.z=sz*clamp(p.z*sz,mobile()?5.45:3.25,11.9)
+ g.position.set(model.x,0,model.z);rebuild()
  }else if(edit)move(x-lx,y-ly)
  else{aGoal-=(x-lx)*.007;eGoal=clamp(eGoal+(y-ly)*.005,.14,1.38)}
 }
@@ -696,7 +722,7 @@ function release(e){
  else closePanel()
  }
  if(drag.target)persist()
- drag=null;hover=-1;map.style.cursor=''
+ drag=null;hover=null;map.style.cursor=''
 }
 map.onpointerup=map.onpointercancel=release
 window.addEventListener('resize',layout)
@@ -706,10 +732,10 @@ function draw(t){
  const done=animateBots(clock,d)
  if(done&&!settled){settled=true;banner(meeting?'6 位成员已到齐 · 会议中':'成员已回到工位',2700)}
  updateCamera(d)
- const isol=selected!==-1?(meeting?4:bots[selected].idx):focus
- let isolated=isol>=0&&zoom>1.28&&settled
- for(let room of rooms)room.g.visible=!isolated||room.index===isol
- for(let b of bots)b.g.visible=!isolated||(meeting?4:b.idx)===isol
+ const isol=selected?(meeting?hubId:botViews.get(selected).station.roomId):focus
+ const isolated=!!isol&&zoom>1.28&&settled
+ for(const room of rooms)room.g.visible=!isolated||room.model.id===isol
+ for(const b of bots)b.g.visible=!isolated||(meeting?hubId:b.station.roomId)===isol
  bridgeLayer.visible=!isolated
  placeTags();render.render(scene,camera)
  $('#loading').hidden=true;requestAnimationFrame(draw)

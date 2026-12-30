@@ -26,7 +26,7 @@
         "npm.cmd run check 通过，浏览器验证夜景、成员与工位、布置重载、会议、收件箱和手机视图。"
       ],
       "priority": 2,
-      "passes": false,
+      "passes": true,
       "notes": ""
     }
   ]

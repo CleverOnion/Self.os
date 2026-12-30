@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createWorld, indexWorld } from '../src/world.js'
+import { createWorld, indexWorld, applyLayout, legacyLayout } from '../src/world.js'
 
 const homes = [
   ['yaya', 'research', 'left'], ['pudding', 'research', 'right'],
@@ -70,4 +70,39 @@ test('world validation rejects ambiguous identity, invalid geometry and broken l
     mutate(w)
     assert.throws(() => indexWorld(w), reason)
   }
+})
+
+test('legacy layout cannot lose a room even if its references are renamed together', () => {
+  const w = JSON.parse(JSON.stringify(createWorld()).replaceAll('room-research','room-library'))
+  assert.throws(() => indexWorld(w), /room-research/)
+})
+
+test('desktop and portrait layouts use the original fixed room IDs in both directions', () => {
+  const w = createWorld()
+  w.rooms.reverse()
+  const index = indexWorld(w)
+  const old = [[-6,-5],[7,-6],[-8,7],[9,8]]
+  applyLayout(index, false, old)
+  assert.deepEqual(legacyLayout(index), old)
+  assert.equal(index.rooms.get('room-design').x,7)
+  index.rooms.get('room-research').x = -10
+  assert.equal(legacyLayout(index)[0][0],-10)
+  assert.equal(old[0][0],-6)
+  applyLayout(index, true)
+  assert.deepEqual(legacyLayout(index), [[-3.53,-7.45],[3.53,-7.45],[-3.53,7.45],[3.53,7.45]])
+  applyLayout(index, true, old)
+  assert.deepEqual(legacyLayout(index),old)
+  applyLayout(index, false)
+  assert.deepEqual(w, {...createWorld(),rooms:createWorld().rooms.reverse()})
+})
+
+test('invalid legacy positions never partially override the default layout', () => {
+  const index = indexWorld(createWorld())
+  const original = legacyLayout(index)
+  for (const bad of [null, [], {}, [2,1], [-15,4], [-7,13], [-3,NaN], [-5,'4']]) {
+    applyLayout(index, false, [[-9,-6],[7,-5],bad,[8,8]])
+    assert.deepEqual(legacyLayout(index),original)
+  }
+  applyLayout(index, false, [[-7,-5]])
+  assert.deepEqual(legacyLayout(index),original)
 })
