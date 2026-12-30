@@ -118,17 +118,15 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - **更新时间**：2026-12-30
 - **交出方 Planner**：Antigravity · Gemini Neon（高推理）
-- **预期接手方**：当前值班 Planner（继续派发 WG-02）或额度重置后的 Codex · GPT-6.3-Astra
-- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-gen`
-- **当前最新功能提交**：`cdc2969`（`feat: WG-01 实现房间占地几何、碰撞检测与动态连桥选边`，其后紧跟本轮文档提交）
+- **预期接手方**：当前值班 Planner（继续派发 WG-03）或额度重置后的 Codex · GPT-6.3-Astra
+- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-gen`（已关联远端 `https://github.com/CleverOnion/Self.os`）
+- **当前最新功能提交**：`1d95b34`（`feat: WG-02 按世界数据动态生成房间、工坊陈设与动态连桥`，其后紧跟本轮文档提交）
 - **本次规划与编排已完成事项**：
-  1. 将 P1.2 `phase1/world-save` fast-forward 合入 `main`（53/53 通过），在 `main` 上完成 P1.3 立项（`9e58590`）。
-  2. 切出 `phase1/world-gen`，通过 Orca Run `run_c2b5978ba6bd` 完成 **WG-01** 全闭环：
-     - Developer（`gemini-helium`）按 TDD 交付 `src/world.js`、`tests/world.test.js`、`src/world-geometry.js`、`tests/world-geometry.test.js`（并在开工时主动澄清前门公式 `0.59 -> 0.6` 保证 `< 1e-6` 精度）；
-     - 独立 Reviewer（`gemini-4-neon --effort medium`）完成 Three.js 旋转交叉核验与对抗测试，结论 `APPROVED`（零阻塞项；留 1 项低优先级建议：`null` options 显式抛错）；
-     - Planner 独立复跑 `npm.cmd run check`（62/62 通过并构建），提交于 `cdc2969`。
-  3. 已在 [2026-12-30-p1-3-world-gen.md](superpowers/plans/2026-12-30-p1-3-world-gen.md) 补全 **WG-02 任务书**，并同步更新 [STATUS.md](STATUS.md) 与 [ROADMAP.md](ROADMAP.md)。
+  1. 经用户授权创建公开仓库 `https://github.com/CleverOnion/Self.os` 并关联 `origin`，推送 `main` 与 `phase1/world-gen`。
+  2. 在 `phase1/world-gen` 通过 Orca Run `run_c2b5978ba6bd` 完成 **WG-01**（`cdc2969`）与 **WG-02**（`1d95b34`）全闭环：
+     - WG-02 Developer（`gemini-helium`）交付后，独立 Reviewer（`gemini-4-neon --effort medium`）检出 R1-1~R1-4，经 `orca orchestration send` 发回原 Developer 修复，按方案 A 由 Planner 逐行复审并复跑 `npm.cmd run check`（69/69 通过并构建）；
+     - Orca 内置隔离浏览器（profile `wg02-verify`）完成默认 4 岛零回归 + 第 5 座自定义木工坊白昼/夜晚截屏、详情面板、真实拖拽 `x=0` 移动（`600 -> 780`）与复位（`600`）、省略字段兜底及 `localStorage` 零污染实测，控制台零异常。
+  3. 已在 [2026-12-30-p1-3-world-gen.md](superpowers/plans/2026-12-30-p1-3-world-gen.md) 补全 **WG-03 任务书**，并同步更新 [STATUS.md](STATUS.md) 与 [ROADMAP.md](ROADMAP.md)。
 - **尚未解决 / 待推进事项**：
-  - 在 `phase1/world-gen` 派发 Developer（`antigravity` / `gemini-helium`）执行 **WG-02**（3D 场景按世界数据动态生成房间与连桥），交付后按方案 A 派发独立只读 Reviewer，并由 Planner 在 Orca 内置隔离浏览器完成 4 岛回归 + 附加第 5 房间实测。
-  - WG-02 验收后推进 WG-03（拖拽防碰撞约束与多房间布局存档兼容）。
-- **下一步建议**：在 `F:\code\new\Self.os` 确认工作树干净与 `orca orchestration worker-list` 无活跃写入者，直接派发 **WG-02**。
+  - 在 `phase1/world-gen` 派发 Developer（`antigravity` / `gemini-helium`）执行 **WG-03**（自由布置防碰撞约束与多房间布局存档兼容），交付后按方案 A 独立审查并完成隔离浏览器实测；完成后即可将 P1.3 整体合入 `main` 并推送。
+- **下一步建议**：在 `F:\code\new\Self.os` 确认工作树干净与 `orca orchestration worker-list` 无活跃写入者，直接派发 **WG-03**。
