@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
+import {studioLight, roomFabrics, paintWood, paintRug, paintWindow} from './studio-finish.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -29,11 +30,17 @@ function ball(p,c,x,y,z,w,h=w,d=w){
 function cy(p,c,x,y,z,r,h,b=r,n=18){return mesh(p,geo([r,h,b,n].join(','),()=>new T.CylinderGeometry(r,b,h,n)),c,x,y,z)}
 function ring(p,c,x,y,z,r,t){const o=mesh(p,geo('ring'+r+','+t,()=>new T.TorusGeometry(r,t,6,32)),c,x,y,z);o.rotation.x=pi/2;return o}
 function rod(p,c,a,b,r=.025){let v=b.clone().sub(a),d=a.clone().lerp(b,.5),o=cy(p,c,d.x,d.y,d.z,r,v.length(),r,12);o.quaternion.setFromUnitVectors(V(0,1),v.normalize());return o}
-const standard=new T.MeshLambertMaterial({vertexColors:true})
-function batch(p){
+const standard=new T.MeshPhongMaterial({vertexColors:true,specular:0x16120f,shininess:18})
+const ceramic=teamColor=>new T.MeshPhongMaterial({color:teamColor,specular:0x78726a,shininess:44})
+const visor=new T.MeshPhongMaterial({color:0x122130,specular:0x57718c,shininess:70})
+function batch(p,lights=false){
  // Bake the static painted furniture into one mesh per island.
  p.updateWorldMatrix(true,true);let inv=p.matrixWorld.clone().invert(),list=[],count=0
- p.traverse(o=>{if(o.isMesh&&mats.has(o.material.color?.getHex())&&mats.get(o.material.color.getHex())===o.material){list.push(o);count+=o.geometry.index?.count||o.geometry.attributes.position.count}})
+ p.traverse(o=>{
+  if(!o.isMesh)return
+  const use=lights ? o.material===bulbs : mats.get(o.material.color?.getHex())===o.material
+  if(use){list.push(o);count+=o.geometry.index?.count||o.geometry.attributes.position.count}
+ })
  if(!list.length)return
  let geo=new T.BufferGeometry(),pos=new Float32Array(count*3),nor=new Float32Array(count*3),col=new Float32Array(count*3),k=0,v=V()
  for(let o of list){
@@ -46,7 +53,9 @@ function batch(p){
  o.removeFromParent()
  }
  for(let [a,d] of [['position',pos],['normal',nor],['color',col]])geo.setAttribute(a,new T.BufferAttribute(d,3))
- mesh(p,geo,standard,0,0,0)
+ const merged=mesh(p,geo,lights?bulbs:standard,0,0,0)
+ if(lights)merged.castShadow=merged.receiveShadow=false
+ else batch(p,true)
 }
 function texture(draw,w=512,h=320){
  let canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;let c=canvas.getContext('2d');draw(c,w,h)
@@ -60,6 +69,83 @@ function shadow(p,x,y,z,w,d,opacity=.32){
 function panel(p,x,y,z,w,h,t){
  const m=new T.MeshBasicMaterial({map:t})
  let o=put(p,new T.Mesh(new T.PlaneGeometry(w,h),m),x,y,z);screens.push(m);return o
+}
+const windowSkies = {
+ day:texture((c,w,h)=>paintWindow(c,w,h,false)),
+ night:texture((c,w,h)=>paintWindow(c,w,h,true))
+}
+const windows=[]
+const boards=texture(paintWood,1024,720)
+const bulbs=new T.MeshBasicMaterial({color:0xffedaa})
+function surface(g,map,x,y,z,w,d,cutout=false){
+ const material=new T.MeshLambertMaterial({map,alphaTest:cutout?.45:0})
+ const plane=put(g,new T.Mesh(new T.PlaneGeometry(w,d),material),x,y,z)
+ plane.rotation.x=-pi/2
+ plane.receiveShadow=true
+}
+// Wall-mounted halos are painted together to avoid a point light per bulb.
+const halos=[]
+function bunting(g){
+ const cable=0x675253
+ const position=k=>V(-2.35+k*.47,2.94-.26*Math.abs(sin(k*pi/5)),-1.44)
+ for(let k=0;k<=10;k++){
+  const a=position(k)
+  if(k)rod(g,cable,position(k-1),a,.012)
+  cy(g,cable,a.x,a.y-.032,a.z,.032,.06)
+  ball(g,bulbs,a.x,a.y-.106,a.z,.058,.075,.058)
+ }
+ const warmth=texture((ctx,w,h)=>{
+  for(let k=0;k<=10;k++){
+   const a=position(k),x=(a.x+2.7)*w/5.4,y=(2.85-a.y+.106)*h/1.2
+   const gradient=ctx.createRadialGradient(x,y,0,x,y,85)
+   gradient.addColorStop(0,'#ffda75dc')
+   gradient.addColorStop(.36,'#ffab465f')
+   gradient.addColorStop(1,'#ff9c3100')
+   ctx.fillStyle=gradient
+   ctx.fillRect(x-85,y-85,170,170)
+  }
+ },1024,228)
+ const material=new T.MeshBasicMaterial({map:warmth,transparent:true,depthWrite:false,blending:T.AdditiveBlending})
+ const halo=put(g,new T.Mesh(new T.PlaneGeometry(5.4,1.2),material),0,2.25,-1.705)
+ halos.push(halo)
+}
+function equipment(g,i){
+ // Accessories sit outside the walking lanes and move with their parent island.
+ if(i===0){
+  const pile=group(g,2.22,.007,.1,-.14)
+  for(let n=0;n<3;n++){
+   const book=group(pile,0,n*.119,0,[.06,-.13,.1][n])
+   box(book,[mint,red,gold][n],0,.07,0,.55,.118,.45,.018)
+   box(book,cream,.012,.07,.012,.54,.082,.445,.012)
+  }
+  plant(pile,0,.364,0,.51,white)
+ }else if(i===1){
+  const cup=group(g,1.9,.965,1.03)
+  cy(cup,lilac,0,.135,0,.112,.27,.089)
+  for(let k=0;k<4;k++){
+   const a=V((k-1.5)*.072,.47+.058*(k%2),0)
+   rod(cup,[gold,red,blue,mint][k],V(0,.1,0),a,.022)
+   ball(cup,wood,a.x,a.y,a.z,.023,.05,.023)
+  }
+ }else if(i===2){
+  const arcade=group(g,2.02,-.01,-.87,-.26)
+  box(arcade,black,0,1.632,.015,.88,.17,.8,.04)
+  for(let k=-2;k<=2;k++)box(arcade,[red,gold,cream,mint,blue][k+2],k*.135,1.632,.42,.1,.073,.02,.009)
+  box(arcade,dark,0,.434,.354,.36,.24,.03,.03)
+  box(arcade,gold,0,.44,.375,.05,.136,.025,.01)
+  for(let k=0;k<2;k++)cy(arcade,k?red:blue,.08+.13*k,.931,.48,.052,.042)
+ }else{
+  const stand=group(g,1.49,.965,-.76)
+  for(let k=0;k<3;k++){
+   const a=k*2.094
+   const end=V(.28*cos(a),.68+.19*sin(a),.23*sin(a))
+   rod(stand,cream,V(0,.68,0),end,.024)
+   ball(stand,[red,blue,gold][k],end.x,end.y,end.z,.091)
+  }
+  cy(stand,wood,0,.027,0,.127,.054)
+  cy(stand,cream,0,.36,0,.022,.65)
+  ball(stand,dark,0,.68,0,.116)
+ }
 }
 const art=Array.from({length:9},(_,i)=>texture((c,w,h)=>{
  const C=['#f46a38','#ffc745','#a393fa','#4abca0','#488aea','#fff1cd','#f8a3bd']
@@ -155,20 +241,33 @@ function floor(g,i){
  box(g,0xf2b872,0,-.17,0,5.59,.32,3.9,.105)
  for(let k=0;k<10;k++){let z=-1.733+k*.385
  box(g,[0xffd49a,0xf5bd80,0xffca88,0xf9c88d][k%4],0,-.034,z,5.53,.07,.383,.015)
- for(let j=0;j<2;j++)box(g,0xe9ad72,-2+rnd()*1.7+j*2.5,.003,z,.012,.005,.34,0)}
+ // Keep the original decoration seed when using the textured floor.
+ rnd();rnd()}
+ surface(g,boards,0,.006,0,5.484,3.796)
+ const fabric=roomFabrics[i]
+ surface(g,texture((c,w,h)=>paintRug(c,w,h,fabric),768,352),fabric.x,.011,.57,fabric.width,1.62,true)
+ // Recessed trim around each miniature plinth.
+ box(g,wood,0,-.424,0,5.53,.043,3.83,.02)
+ box(g,config[i][5],0,-.306,1.93,1.08,.205,.068,.021)
+ for(let j=-1;j<=1;j++)ball(g,cream,j*.13,-.307,1.968,.029)
  let side=i%2?1:-1
  box(g,config[i][4],0,1.38,-1.84,5.55,2.92,.205,.1)
  box(g,white,0,.14,-1.68,5.51,.23,.13,.02)
  box(g,config[i][4],side*2.68,1.36,-1, .209,2.88,1.85,.095)
  box(g,config[i][4],side*2.68,.39,.63,.21,.77,1.51,.072)
  box(g,light,side*2.68,.796,.61,.24,.074,1.47)
- box(g,white,0,2.837,-1.84,5.38,.04,.17,.02)
+ box(g,cream,0,2.84,-1.84,5.54,.085,.234,.036)
+ box(g,cream,side*2.68,2.805,-.96,.24,.082,1.84,.034)
+ box(g,white,side*2.54,.135,-.94,.112,.225,1.52,.022)
+ if(i===0||i===3)bunting(g)
+ shadow(g,0,.009,-1.21,5.46,1.36,.34)
  shadow(g,0,-.66,.05,8.8,6.4,.24)
  shadow(g,0,-.63,.05,7,5.5,.16)
 }
 function windowArt(g,x,y,z,w,h){
  box(g,cream,x,y,z,w+.18,h+.18,.155,.065)
- panel(g,x,y,z+.08,w,h,art[1])
+ const pane=panel(g,x,y,z+.08,w,h,windowSkies.day)
+ windows.push(pane.material)
  box(g,white,x,y,z+.09,.055,h,.045);box(g,white,x,y+.13,z+.09,w,.046,.045)
  box(g,light,x,y-h/2-.07,z+.09,w+.31,.106,.32)
 }
@@ -212,7 +311,7 @@ function room(i){
   }else{
    poster(g,-1.91,2.02,-1.676,.85,1.05,3);poster(g,-.75,2.1,-1.67,1.13,.83,2)
    board(g,1.22,1.994,2.13)
-   cabinet(g,2.13,.85,.87);plant(g,2.12,.975,.85,.75,white)
+   cabinet(g,2.13,.85,.87);plant(g,2.26,.975,.75,.69,white)
    for(let j=0;j<5;j++)box(g,[red,blue,mint,gold,pink][j],-2.25,.074+j*.115,-.52,.62,.11,.58)
    box(g,white,-2.24,.615,-.52,.61,.04,.59)
    lamp(g,.08,.924,-.83,gold)
@@ -234,13 +333,14 @@ function room(i){
   windowArt(g,1.16,2,-1.666,2.24,1.11)
   poster(g,-1.3,2.07,-1.67,1.48,.91,7)
   desk(g,-.46,-.74,2.84,6,mint);cabinet(g,1.81,-.78,1.25)
-  for(let k=0;k<3;k++)plant(g,1.42+k*.393,.973,-.74,.66-.1*k,[white,red,gold][k])
+  for(let k=0;k<2;k++)plant(g,1.92+k*.33,.973,-.74,.54-.1*k,[red,gold][k])
   for(let k=0;k<3;k++){let x=-1.48+.19*k;cy(g,[blue,pink,mint][k],x,1.055,-.5,.073,.27);cy(g,white,x,1.24,-.5,.057,.12)}
   plant(g,2,0,1.1,1.11,white)
   const a=group(g,-2.27,0,-.98);cy(a,cream,0,.45,0,.321,.89)
   cy(a,0x50acb7,0,.97,0,.299,.21);ball(a,0x98ecde,0,1.16,0,.28,.29,.28)
   ring(a,cream,0,1.39,0,.19,.056);plant(a,0,1.38,0,.71,gold)
  }
+ equipment(g,i)
  batch(g)
  let r={g,name,index:i};rooms.push(r)
 }
@@ -277,9 +377,12 @@ function buildBot(i){
  const arms=[],legs=[],eyes=[]
  g.userData.bot=i
  // Satin ceramic shells, inset glass, antenna and mechanics.
- box(head,c,0,0,0,.924,.745,.729,.209)
+ const shell=ceramic(c)
+ box(head,shell,0,0,0,.924,.745,.729,.209)
  box(head,0x2b343b,0,-.009,.311,.809,.57,.166,.153)
- box(head,0x131e28,0,-.006,.363,.743,.506,.106,.115)
+ box(head,visor,0,-.006,.363,.743,.506,.106,.115)
+ box(head,0x4b6676,-.136,.187,.415,.261,.012,.006,.003)
+ box(head,0x688395,.033,.187,.415,.035,.012,.006,.003)
  for(let j of [-1,1]){
   let eye=ball(head,eyeMat,.168*j,.014,.427,.047,.105,.024);eyes.push(eye)
   ball(head,0xffab7f,.253,-.085,.424,.056,.023,.019)
@@ -287,10 +390,10 @@ function buildBot(i){
   cy(head,white,j*.504,-.02,0,.084,.024).rotation.z=pi/2
   let a=group(torso,.304*j,.566,0);arms.push(a)
   ball(a,white,.02*j,-.083,0,.107,.183,.108)
-  ball(a,c,j*.036,-.233,.04,.097,.094,.091)
+  ball(a,shell,j*.036,-.233,.04,.097,.094,.091)
   let f=group(g,.135*j,.31,0);legs.push(f)
   cy(f,0x474754,0,-.098,0,.076,.17)
-  box(f,c,0,-.21,.038,.213,.173,.296,.078)
+  box(f,shell,0,-.21,.038,.213,.173,.296,.078)
   box(f,white,0,-.286,.038,.21,.042,.294,.018)
  }
  for(let k=-3;k<=3;k++)ball(head,eyeMat,k*.018,-.077+k*k*.003,.425,.014)
@@ -307,7 +410,7 @@ function buildBot(i){
  box(torso,cream,0,.487,0,.541,.47,.423,.121)
  cy(torso,c,0,.698,0,.206,.058);box(torso,c,0,.491,.216,.25,.115,.052,.023)
  ball(torso,white,0,.496,.244,.034)
- const shade=shadow(g,0,.017,0,1.13,.836,.47)
+ const shade=shadow(g,0,.018,.04,1.12,.78,.7)
  g.traverse(o=>{if(o.isMesh)o.castShadow=false});const robot={i,g,head,torso,arms,legs,eyes,idx,shade,f:0}
  bots.push(robot)
 }
@@ -315,7 +418,7 @@ for(let i=0;i<6;i++)buildBot(i)
 function world(i,x,z){return rooms[i].g.localToWorld(V(x,0,z))}
 function rebuild(){
  render.shadowMap.needsUpdate=true;
- bridgeLayer.traverse(o=>{if(o.isMesh&&o.material===standard)o.geometry.dispose()})
+ bridgeLayer.traverse(o=>{if(o.isMesh&&(o.material===standard||o.material===bulbs))o.geometry.dispose()})
  scene.remove(bridgeLayer);bridgeLayer=group(scene)
  paths.length=0
  for(let i=0;i<4;i++){
@@ -336,7 +439,7 @@ function rebuild(){
    for(let k=0;k<3;k++){
     let z=(len-.31)*(k/2-.5)
     box(p,wood,.493*v,.063,z,.092,.39,.095,.015)
-    ball(p,0xf7b04e,.493*v,.27,z,.065)
+    ball(p,bulbs,.493*v,.27,z,.065)
    }
    box(p,light,v*.493,.211,0,.075,.075,Math.max(.2,len-.12))
   }
@@ -471,12 +574,20 @@ function gather(){
 function changeLight(){
  night=!night;document.body.classList.toggle('night',night)
  $('#day').innerHTML=icon(night?'moon':'sun');$('#day').ariaLabel=night?'切换到白天':'切换到夜晚'
- hemi.color.set(night?0x91a7ff:0xfff8ed);hemi.groundColor.set(night?0xc07b74:0xffdecb);hemi.intensity=night?.94:1.85
- sun.color.set(night?0x96a5ff:0xffefd9);sun.intensity=night?.93:2.08;fill.intensity=night?.38:.8
- for(let l of glows){l.visible=night;l.intensity=night?2.8:0}
- screens.forEach(m=>m.color.set(night?0xc9d5ff:0xffffff))
+ applyLighting()
+}
+function applyLighting(){
+ const state=studioLight(night)
+ hemi.color.set(state.sky);hemi.groundColor.set(state.ground);hemi.intensity=state.ambient
+ sun.color.set(state.sunColor);sun.intensity=state.sun;fill.intensity=state.fill
+ for(let l of glows){l.visible=night;l.intensity=state.lamp}
+ screens.forEach(m=>m.color.set(state.screen))
+ for(const pane of windows)pane.map=windowSkies[state.window]
+ for(const halo of halos)halo.visible=night
+ bulbs.color.set(night?0xffe595:0xffce66)
 }
 for(let r of rooms){const l=put(r.g,new T.PointLight(0xffb859,0,5.1),0,1.97,.34);l.visible=false;glows.push(l)}
+applyLighting()
 const smallBot=i=>'<i class="mini" style="--m:'+hex(team[i][2])+'"></i>'
 function buttonList(idx=-1){return team.map(([name,job,c,j],i)=>idx===-1||idx===j?'<button class="person" data-action="bot'+i+'">'+smallBot(i)+name+'<small>'+job+'</small></button>':'').join('')}
 function inspect(i,isBot){
