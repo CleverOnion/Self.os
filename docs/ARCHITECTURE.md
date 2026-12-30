@@ -9,12 +9,19 @@
 | 位置 | 职责与边界 |
 |---|---|
 | [index.html](../src/index.html) · [main.css](../src/main.css) | 相机和布置工具栏、角色与房间详情、复用的对话框、收件箱表单、移动端适配 |
-| [entry.js](../src/entry.js) | 正交相机、场景、角色、桥梁、交互、灯光、会议动画。房间配置与角色任务文案写在代码里 |
+| [entry.js](../src/entry.js) | 正交相机、场景、角色、桥梁、交互、灯光、会议动画。按稳定 ID 关联场景与成员，装饰和几何造型留在渲染层 |
+| [world.js](../src/world.js) · [测试](../tests/world.test.js) | `createWorld()` 返回独立的 v1 纯数据，`indexWorld()` 校验并建立派生索引，`applyLayout()` 与 `legacyLayout()` 兼容旧布局 |
 | [inbox.js](../src/inbox.js) | `createInbox(storage)` 提供 `list(status)`、`add(text)`、`archive(id)` 和 `restore(id)`。列表默认返回待处理记录。读取时验证整组数据，写入失败时向上抛错 |
 | [inbox-view.js](../src/inbox-view.js) | `bindInbox` 绑定表单并返回刷新函数。纯文本显示，成功后清空输入，失败时保留页面内草稿 |
 | [构建脚本](../scripts/build.mjs) | 打包 `src/entry.js` 到 `dist/studio.js`，复制 HTML、CSS 和许可证。启动开发服务器时监听 JS，改静态文件后需重启 |
 | [存储测试](../tests/inbox.test.js) · [视图测试](../tests/inbox-view.test.js) | 内存存储与简化节点验证行为。相机、WebGL、窄屏及真实浏览器存储需要另验 |
 | [Ralph](../scripts/ralph/ralph.sh) | 开发 Self.os 的本机命令行工具。网页不调用它，不读取开发账号和会话 |
+
+### P1.1 世界模型
+
+每次打开工作室先创建内置世界。房间保存世界坐标，工位保存房间内的桌面位置与成员站立偏移。成员与桌子通过 `stationId` 找到工位，工位通过 `roomId` 找到房间。白板属于中央会议室。每座岛的桥梁记录起终房间与本地路径点，移动时按房间位置重建。桌面摆件和灯具仍属于装饰。
+
+`version: 1` 表示内置模型版本。ID 在五组集合中全局唯一，不从名称或排序推导。渲染节点、相机、动画进度与派生索引不进入世界数据。旧布局位置依次对应 `room-research`、`room-design`、`room-dev`、`room-lab`。两套视口沿用原有键。读取异常时使用默认值，单纯加载不会改写原记录。只接收内置世界，当前校验面向代码配置，不用于外部输入。
 
 ### 目前持久化了什么
 
