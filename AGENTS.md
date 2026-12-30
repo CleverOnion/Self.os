@@ -6,7 +6,12 @@
 
 ## 研发分工
 
-Codex 主会话担任规划器，负责产品与架构决策、任务说明、代码审查、独立验收和文档。默认由用户在 Antigravity 中指定 Gemini Helium 实现源码、编写测试、按审查意见修复。除非用户另行指定，Codex 不代写实现或测试，不自动调用其他执行器。以[状态页](docs/STATUS.md)指向的任务为准，同一工作树一次只有一个写入者。
+Self.os 使用本机 Orca 作为研发编排中心，长期记忆保存在 Git 与文档中，模型按角色可替换，细则见 [研发编排手册](docs/ORCHESTRATION.md)。
+
+- **Planner（规划与协调）**：首选 Codex 主会话（`gpt-6.3-astra`），额度耗尽时由 Gemini 高级模型（`gemini-4-neon`）接管，额度恢复后可反向接手。负责产品与架构决策、任务说明、通过 Orca 派发任务、验收集成与更新文档。除非用户另行指定，不代写功能实现。
+- **Developer（编码与测试）**：首选通过 Orca 派发 Antigravity 中的 Gemini Helium（`gemini-helium`），只改任务书允许的文件，遵循 TDD 并在交付后停止写入。
+- **Reviewer（独立审查）**：首选 Codex，不可用时由独立 Gemini 高级模型会话只读审查真实差异与测试结果，不直接修改代码。
+- 以 [状态页](docs/STATUS.md) 与 [编排手册](docs/ORCHESTRATION.md) 指向的任务和交接快照为准，同一工作树一次只有一个写入者，禁止 Orca 与 Ralph 同时调度同一任务。
 
 ## 会话工作方式
 

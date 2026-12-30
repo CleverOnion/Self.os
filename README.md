@@ -8,8 +8,8 @@ Self.os 把个人学习、想法和作品放在同一张 3D 画布上。长期�
 
 | 我想知道 | 阅读入口 |
 |---|---|
-| 现在做到哪了，下一个任务是什么 | [项目状态](docs/STATUS.md) · [首个 Antigravity 任务](docs/superpowers/plans/2026-12-30-layout-snapshot.md) |
-| Codex、Antigravity 和 Claude Code 如何交接 | [接手指南](docs/HANDOFF.md) · [协作约定](AGENTS.md) |
+| 现在做到哪了，下一个任务是什么 | [项目状态](docs/STATUS.md) · [当前任务 WS-02](docs/superpowers/plans/2026-12-30-world-save.md) |
+| Orca 多模型编排、角色协议与跨模型交接 | [研发编排手册](docs/ORCHESTRATION.md) · [接手指南](docs/HANDOFF.md) · [协作约定](AGENTS.md) |
 | 为什么做这个产品，用户回来时应该看到什么 | [产品愿景与交互](docs/PRODUCT.md) · [决策记录](docs/DECISIONS.md) |
 | 从输入到作品需要哪些模块 | [系统架构](docs/ARCHITECTURE.md) |
 | 一个 Agent 团队怎样连续几个月做同一个产品 | [自主项目引擎](docs/PROJECT-ENGINE.md) |
@@ -21,7 +21,7 @@ Self.os 把个人学习、想法和作品放在同一张 3D 画布上。长期�
 
 ## 当前协作方式
 
-Codex 主会话负责规划和验收，用户在 Antigravity 中把[状态页](docs/STATUS.md)指定的任务交给 Gemini Helium 编写代码和测试。交接时只需任务编号，双方从同一仓库读取上下文。Ralph 保留为备选。
+Self.os 使用本机 Orca 作为研发编排中心，详情见 [研发编排手册](docs/ORCHESTRATION.md)。Planner 与独立 Reviewer 首选 Codex，额度耗尽时由 Gemini 高级模型接班并在额度恢复后反向交接；Developer 首选通过 Orca 派发 Antigravity 中的 Gemini Helium。所有长期上下文保存在本仓库。Ralph 保留为备选。
 
 ## Ralph 与 Superpowers
 

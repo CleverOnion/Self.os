@@ -50,6 +50,15 @@
 
 延续 D07 的仓库交接方式，调整 D06 的日常执行方式。保留测试先行和完成前验证，Ralph 与 Claude Code 作为备选，只有用户明确切换时才接手。两个应用之间通过本地文件与 Git 交接，不假定对话自动同步。
 
+## D09 · 采用 Orca 作为多模型研发编排中心与规划器交接机制
+
+**2026-12-30，用户确认并实施。** 在 D08 基础上，将本机 Orca 确立为 Self.os 的研发编排中心，建立不依赖单一模型供应商的角色体系，详见 [研发编排手册](ORCHESTRATION.md)。
+
+- **角色与主备模型**：Planner 与独立 Reviewer 首选 Codex（`gpt-6.3-astra`），额度耗尽或不可用时由 Gemini 高级模型（`antigravity` / `gemini-4-neon`）接管，额度恢复后可反向接手；Developer 首选 Antigravity 中的 Gemini Helium（`gemini-helium`）；测试验证结合 `npm.cmd run check` 与 Orca 内置浏览器实测。
+- **核心原则**：项目的长期记忆属于 Self.os（Git 与 `docs/`），模型是可替换的。每次规划换班在 [ORCHESTRATION.md](ORCHESTRATION.md) 留下交接快照。
+- **工具边界**：保留 Superpowers（TDD 与审查规范）和 Ralph（单执行器连续循环备选），禁止 Orca 与 Ralph 同时调度同一任务或同一工作树。
+- **演进验证**：先以 P1.2 / WS-02 跑通完整编排闭环，后续再视需要扩展任务队列与有边界的连续开发。这套体系同时作为未来 Self.os 自主项目引擎的真实试验场。
+
 ## 记录后续决定
 
 发生方向变化时追加日期、决策状态、问题、选项、选择理由、影响、替代哪一条和重新评估的触发条件。实验失败写明证据，已被替代的决定保留历史。日常进度只更新 [状态页](STATUS.md) 和对应执行记录。
