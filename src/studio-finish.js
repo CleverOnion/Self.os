@@ -12,6 +12,27 @@ export const roomFabrics = [
   { color:'#d96d5d', motif:'molecule', x:-0.32, width:3.1 }
 ]
 
+const defaultRugDepth = 1.62
+const defaultRoomWidth = 5.59
+const defaultRoomDepth = 3.9
+const themeFabricIndex = { research: 0, design: 1, dev: 2, lab: 3 }
+const workshopFabric = Object.freeze({ color:'#c97b52', motif:'diamond', x:0, width:3.1 })
+
+export function roomFabricFor(room) {
+  const theme = room?.theme
+  const idx = Object.hasOwn(themeFabricIndex, theme) ? themeFabricIndex[theme] : undefined
+  const base = idx !== undefined ? roomFabrics[idx] : workshopFabric
+  const roomW = Number.isFinite(room?.width) && room.width > 0 ? room.width : defaultRoomWidth
+  const roomD = Number.isFinite(room?.depth) && room.depth > 0 ? room.depth : defaultRoomDepth
+  const maxWidth = Math.max(0.4, roomW - 1.2)
+  const maxDepth = Math.max(0.4, roomD - 1.6)
+  const width = Math.min(base.width, maxWidth)
+  const depth = Math.min(defaultRugDepth, maxDepth)
+  const maxOffset = Math.max(0, (roomW - width) / 2 - 0.35)
+  const x = Math.max(-maxOffset, Math.min(maxOffset, base.x))
+  return { color: base.color, motif: base.motif, x, width, depth }
+}
+
 export function grainNoise(seed) {
   return () => {
     seed = Math.imul(1664525, seed) + 1013904223 >>> 0
@@ -115,6 +136,16 @@ function emblem(ctx,motif) {
     ctx.beginPath()
     ctx.ellipse(0,0,32,9,-.48,0,Math.PI*2)
     ctx.stroke()
+  } else if(motif==='diamond') {
+    ctx.beginPath()
+    ctx.moveTo(0,-24)
+    ctx.lineTo(22,0)
+    ctx.lineTo(0,24)
+    ctx.lineTo(-22,0)
+    ctx.closePath()
+    ctx.fillStyle=cream
+    ctx.fill()
+    disk(ctx,0,0,7,'#ffce62')
   } else {
     for(let i=0;i<3;i++){
       ctx.beginPath()

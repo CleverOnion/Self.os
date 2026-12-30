@@ -4,7 +4,8 @@ import {bindInbox} from './inbox-view.js'
 import {createWorld, indexWorld, applyLayout} from './world.js'
 import {captureLayout, restoreLayout} from './layout-snapshot.js'
 import {createLayoutStore} from './layout-store.js'
-import {studioLight, roomFabrics, paintWood, paintRug, paintWindow} from './studio-finish.js'
+import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './studio-finish.js'
+import {roomLayoutSpec, bridgeRenderPlan} from './room-builder.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -16,9 +17,72 @@ sun.castShadow=true;sun.shadow.mapSize.set(2048,2048)
 Object.assign(sun.shadow.camera,{top:13,bottom:-13,left:-13,right:13,near:.1,far:43});sun.shadow.normalBias=.018;sun.shadow.bias=-.00024
 const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),pi=Math.PI,tau=pi*2,{sin,cos}=Math
 const cream=0xfff4dd,white=0xfffdf7,oak=0xd99352,light=0xf3ba76,wood=0xab6037,dark=0x473438,black=0x202931,gold=0xffb51b,red=0xff6240,mint=0x49bc94,blue=0x508ef8,lilac=0xae8aff,pink=0xf085a8
-const studio=createWorld(), index=indexWorld(studio), hubId=index.hub.id
-const roomViews=new Map(), botViews=new Map(), paths=new Map()
-const bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
+const DEFAULT_ROOM_WALL=0xf4d4bd, DEFAULT_ROOM_ACCENT=0xc97b52
+const PREVIEW_NOTICE='预览模式不保存布局到本地存储'
+const roomWall=model=>Number.isFinite(model?.wall)?model.wall:DEFAULT_ROOM_WALL
+const roomAccent=model=>Number.isFinite(model?.accent)?model.accent:DEFAULT_ROOM_ACCENT
+const roomName=model=>typeof model?.name==='string'&&model.name.length>0?model.name:(model?.id??'')
+function loadStudioWorld(){
+ const base=createWorld()
+ const extra=typeof window!=='undefined'?window.__SELF_OS_EXTRA_WORLD__:undefined
+ if(extra==null)return {world:base,preview:false,extraRoomIds:new Set(),previewInitialCoords:new Map()}
+ try{
+  const candidate=structuredClone(base)
+  const hubModel=candidate.rooms.find(r=>r.theme==='meeting')
+  if(!hubModel)return {world:base,preview:false,extraRoomIds:new Set(),previewInitialCoords:new Map()}
+  const baseRoomIds=new Set(base.rooms.map(r=>r.id))
+  let added=false
+  if(Array.isArray(extra)){
+   for(const item of extra){
+    if(!item||typeof item!=='object'||Array.isArray(item))throw new Error('Invalid preview room')
+    const {bridge,...roomData}=item
+    const roomCopy=structuredClone(roomData)
+    candidate.rooms.push(roomCopy)
+    if(bridge!==undefined){
+     candidate.bridges.push(structuredClone(bridge))
+    }else{
+     const plan=bridgeRenderPlan(roomCopy,hubModel)
+     candidate.bridges.push({
+      id:'bridge-'+roomCopy.id,
+      fromId:roomCopy.id,
+      toId:hubModel.id,
+      gate:{x:plan.gate.x,z:plan.gate.z},
+      approach:{x:plan.approach.x,z:plan.approach.z}
+     })
+    }
+    added=true
+   }
+  }else if(typeof extra==='object'){
+   for(const key of ['rooms','bridges','stations','objects','agents']){
+    const list=extra[key]
+    if(list===undefined)continue
+    if(!Array.isArray(list))throw new Error('Invalid preview '+key)
+    for(const item of list){
+     candidate[key].push(structuredClone(item))
+     added=true
+    }
+   }
+  }else{
+   throw new Error('Invalid preview payload')
+  }
+  if(!added)return {world:base,preview:false,extraRoomIds:new Set(),previewInitialCoords:new Map()}
+  indexWorld(candidate)
+  const extraRoomIds=new Set(candidate.rooms.filter(r=>!baseRoomIds.has(r.id)).map(r=>r.id))
+  const previewInitialCoords=new Map()
+  for(const r of candidate.rooms){
+   if(extraRoomIds.has(r.id))previewInitialCoords.set(r.id,{x:r.x,z:r.z})
+  }
+  return {world:candidate,preview:true,extraRoomIds,previewInitialCoords}
+ }catch{
+  return {world:base,preview:false,extraRoomIds:new Set(),previewInitialCoords:new Map()}
+ }
+}
+const {world:studio,preview:previewMode,extraRoomIds,previewInitialCoords}=loadStudioWorld()
+const index=indexWorld(studio), hubId=index.hub.id
+const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
+const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), paths=new Map()
+const rooms=[],bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
+let night=false
 let seed=329;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
 function put(p,o,x=0,y=0,z=0){p.add(o);o.position.set(x,y,z);return o}
 function group(p,x,y,z,yaw=0){const o=put(p,new T.Group(),x,y,z);o.rotation.y=yaw;return o}
@@ -228,34 +292,33 @@ function stool(p,x,z,c,y=.48,r=.36){
  ring(p,c,x,y,z,r-.028,.055)
 }
 // Theme selects a decoration recipe only. Entity relationships use stable IDs.
-const styles={research:0,design:1,dev:2,lab:3}
-function floor(g,i,model){
- box(g,0xc37940,0,-.28,0,5.55,.52,3.85,.15)
- box(g,0xf2b872,0,-.17,0,5.59,.32,3.9,.105)
- for(let k=0;k<10;k++){let z=-1.733+k*.385
- box(g,[0xffd49a,0xf5bd80,0xffca88,0xf9c88d][k%4],0,-.034,z,5.53,.07,.383,.015)
- // Keep the original decoration seed when using the textured floor.
- rnd();rnd()}
- surface(g,boards,0,.006,0,5.484,3.796)
- const fabric=roomFabrics[i]
- surface(g,texture((c,w,h)=>paintRug(c,w,h,fabric),768,352),fabric.x,.011,.57,fabric.width,1.62,true)
+function floor(g,model,spec,fabric){
+ const {plinthLower:pl,plinthUpper:pu,trim:tr,floorSurface:fs,planks,plate,backWall:bw,backBase:bb,backTrim:bt,sideWall:sw,lowWall:lw,sideCap:sc,sideTrim:st,sideBase:sb,wallShadow:ws,groundShadows:gs}=spec
+ box(g,0xc37940,pl.x,pl.y,pl.z,pl.w,pl.h,pl.d,pl.r)
+ box(g,0xf2b872,pu.x,pu.y,pu.z,pu.w,pu.h,pu.d,pu.r)
+ for(let k=0;k<planks.length;k++){
+  const pk=planks[k]
+  box(g,[0xffd49a,0xf5bd80,0xffca88,0xf9c88d][k%4],pk.x,pk.y,pk.z,pk.w,pk.h,pk.d,pk.r)
+  // Keep the original decoration seed when using the textured floor.
+  rnd();rnd()
+ }
+ surface(g,boards,fs.x,fs.y,fs.z,fs.w,fs.d)
+ surface(g,texture((c,w,h)=>paintRug(c,w,h,fabric),768,352),fabric.x,.011,spec.rugZ,fabric.width,fabric.depth,true)
  // Recessed trim around each miniature plinth.
- box(g,wood,0,-.424,0,5.53,.043,3.83,.02)
- box(g,model.accent,0,-.306,1.93,1.08,.205,.068,.021)
- for(let j=-1;j<=1;j++)ball(g,cream,j*.13,-.307,1.968,.029)
- let side=i%2?1:-1
- box(g,model.wall,0,1.38,-1.84,5.55,2.92,.205,.1)
- box(g,white,0,.14,-1.68,5.51,.23,.13,.02)
- box(g,model.wall,side*2.68,1.36,-1, .209,2.88,1.85,.095)
- box(g,model.wall,side*2.68,.39,.63,.21,.77,1.51,.072)
- box(g,light,side*2.68,.796,.61,.24,.074,1.47)
- box(g,cream,0,2.84,-1.84,5.54,.085,.234,.036)
- box(g,cream,side*2.68,2.805,-.96,.24,.082,1.84,.034)
- box(g,white,side*2.54,.135,-.94,.112,.225,1.52,.022)
- if(i===0||i===3)bunting(g)
- shadow(g,0,.009,-1.21,5.46,1.36,.34)
- shadow(g,0,-.66,.05,8.8,6.4,.24)
- shadow(g,0,-.63,.05,7,5.5,.16)
+ box(g,wood,tr.x,tr.y,tr.z,tr.w,tr.h,tr.d,tr.r)
+ box(g,roomAccent(model),plate.x,plate.y,plate.z,plate.w,plate.h,plate.d,plate.r)
+ for(let j=-1;j<=1;j++)ball(g,cream,j*.13,plate.y-.001,plate.studZ,.029)
+ box(g,roomWall(model),bw.x,bw.y,bw.z,bw.w,bw.h,bw.d,bw.r)
+ box(g,white,bb.x,bb.y,bb.z,bb.w,bb.h,bb.d,bb.r)
+ box(g,roomWall(model),sw.x,sw.y,sw.z,sw.w,sw.h,sw.d,sw.r)
+ box(g,roomWall(model),lw.x,lw.y,lw.z,lw.w,lw.h,lw.d,lw.r)
+ box(g,light,sc.x,sc.y,sc.z,sc.w,sc.h,sc.d)
+ box(g,cream,bt.x,bt.y,bt.z,bt.w,bt.h,bt.d,bt.r)
+ box(g,cream,st.x,st.y,st.z,st.w,st.h,st.d,st.r)
+ box(g,white,sb.x,sb.y,sb.z,sb.w,sb.h,sb.d,sb.r)
+ if(model.theme==='research'||model.theme==='lab')bunting(g)
+ shadow(g,ws.x,ws.y,ws.z,ws.w,ws.d,ws.opacity)
+ for(const s of gs)shadow(g,s.x,s.y,s.z,s.w,s.d,s.opacity)
 }
 function windowArt(g,x,y,z,w,h){
  box(g,cream,x,y,z,w+.18,h+.18,.155,.065)
@@ -287,33 +350,64 @@ function clocks(g,x,y){
  for(let i=0;i<12;i++)ball(g,black,x+.252*cos(i*pi/6),y+.252*sin(i*pi/6),-1.566,.016)
  rod(g,black,V(x,y,-1.55),V(x-.11,y+.086,-1.55));rod(g,black,V(x,y,-1.55),V(x+.092,y+.19,-1.55),.016)
 }
-function room(model){
- const {id,x,z,yaw}=model, i=styles[model.theme], g=group(scene,x,0,z,yaw)
- g.userData.room=id
- floor(g,i,model)
- for(const station of studio.stations){
-  if(station.roomId!==id)continue
-  const item=index.desks.get(station.id)
-  desk(g,station.x,station.z,item.width,item.screen,item.accent)
+function workshopProps(g,model,spec){
+ const halfW=spec.width/2, halfD=spec.depth/2, s=spec.sideSign
+ const benchW=Math.min(2.1,Math.max(1.2,spec.width-1.6))
+ const benchD=Math.min(.86,Math.max(.62,spec.depth*.24))
+ const benchX=s*Math.min(.45,Math.max(0,halfW-1.35))
+ const benchZ=-halfD+.34+benchD/2
+ shadow(g,benchX,.012,benchZ,benchW*1.18,benchD*1.55)
+ for(const k of [-1,1]){
+  const lx=benchX+k*(benchW/2-.15)
+  box(g,light,lx,.39,benchZ,.14,.78,benchD*.84)
+  box(g,wood,lx,.075,benchZ,.17,.11,benchD*.88)
  }
- if(i<2){
-  if(!i){
-   windowArt(g,-.9,2.08,-1.66,2.18,1.04)
-   shelf(g,-2.19,-1.36,.79);plant(g,-2.19,2.445,-1.27,.41)
-   box(g,light,1.31,2.04,-1.51,2.35,.099,.42)
-   books(g,.77,2.096,-1.5,8);plant(g,2.13,2.091,-1.45,.48,red)
-   ball(g,0x47afda,.414,2.35,-1.4,.24)
-   ring(g,gold,.414,2.35,-1.4,.289,.025).rotation.x=1.22
-   plant(g,-2.14,0,1.14,1.28,cream)
-  }else{
-   poster(g,-1.91,2.02,-1.676,.85,1.05,3);poster(g,-.75,2.1,-1.67,1.13,.83,2)
-   board(g,1.22,1.994,2.13)
-   cabinet(g,2.13,.85,.87);plant(g,2.26,.975,.75,.69,white)
-   for(let j=0;j<5;j++)box(g,[red,blue,mint,gold,pink][j],-2.25,.074+j*.115,-.52,.62,.11,.58)
-   box(g,white,-2.24,.615,-.52,.61,.04,.59)
-   lamp(g,.08,.924,-.83,gold)
-  }
- }else if(i===2){
+ box(g,oak,benchX,.79,benchZ,benchW,.12,benchD,.045)
+ box(g,0xffd294,benchX,.865,benchZ,benchW,.06,benchD,.03)
+ lamp(g,benchX-s*(benchW/2-.26),.9,benchZ-.12,roomAccent(model))
+ box(g,0xc97b52,benchX,.98,benchZ-.08,.32,.16,.24,.025)
+ mug(g,benchX+s*(benchW/2-.22),.9,benchZ+.12,mint)
+ if(spec.width>=3.6){
+  const shelfW=Math.min(1.05,spec.width*.24)
+  const shelfX=s*(halfW-shelfW/2-.36)
+  box(g,light,shelfX,1.88,-halfD+.4,shelfW,.09,.36)
+  books(g,shelfX-shelfW/2+.12,1.93,-halfD+.42,Math.max(2,Math.floor((shelfW-.2)/.124)))
+  const posterW=Math.min(1.38,spec.width*.31)
+  const posterH=Math.min(.92,posterW*.62)
+  const posterX=-s*Math.min(halfW-posterW/2-.32,Math.max(0,halfW*.32))
+  poster(g,posterX,1.94,-halfD+.27,posterW,posterH,6)
+ }else{
+  const posterW=Math.min(1.38,spec.width*.46)
+  const posterH=Math.min(.86,posterW*.62)
+  poster(g,0,1.94,-halfD+.27,posterW,posterH,6)
+ }
+ const plantScale=Math.min(.92,Math.max(.46,spec.width/5.2))
+ const plantX=s*(halfW-.62)
+ const plantZ=Math.min(halfD-.68,Math.max(benchZ+benchD/2+.45,.2))
+ plant(g,plantX,0,plantZ,plantScale,cream)
+}
+function populateRoomProps(g,model,spec){
+ switch(model.theme){
+ case 'research':
+  windowArt(g,-.9,2.08,-1.66,2.18,1.04)
+  shelf(g,-2.19,-1.36,.79);plant(g,-2.19,2.445,-1.27,.41)
+  box(g,light,1.31,2.04,-1.51,2.35,.099,.42)
+  books(g,.77,2.096,-1.5,8);plant(g,2.13,2.091,-1.45,.48,red)
+  ball(g,0x47afda,.414,2.35,-1.4,.24)
+  ring(g,gold,.414,2.35,-1.4,.289,.025).rotation.x=1.22
+  plant(g,-2.14,0,1.14,1.28,cream)
+  equipment(g,0)
+  break
+ case 'design':
+  poster(g,-1.91,2.02,-1.676,.85,1.05,3);poster(g,-.75,2.1,-1.67,1.13,.83,2)
+  board(g,1.22,1.994,2.13)
+  cabinet(g,2.13,.85,.87);plant(g,2.26,.975,.75,.69,white)
+  for(let j=0;j<5;j++)box(g,[red,blue,mint,gold,pink][j],-2.25,.074+j*.115,-.52,.62,.11,.58)
+  box(g,white,-2.24,.615,-.52,.61,.04,.59)
+  lamp(g,.08,.924,-.83,gold)
+  equipment(g,1)
+  break
+ case 'dev':
   mug(g,1.55,.93,-.65,mint)
   cabinet(g,-2.034,-.96,.86);box(g,black,-2,1.4,-.99,.69,.87,.49,.05)
   for(let j=0;j<2;j++){ring(g,0x59e3e6,-2,1.22+.36*j,-.735,.147,.021).rotation.x=pi/2;cy(g,blue,-2,1.22+.36*j,-.73,.1,.03).rotation.x=pi/2}
@@ -323,25 +417,75 @@ function room(model){
   clocks(g,2.03,2.15)
   plant(g,-2.17,0,.84,1.26,gold)
   // little arcade cabinet
-  const a=group(g,2.02,-.01,-.87,-.26);box(a,red,0,.63,0,.77,1.26,.7,.07);box(a,blue,0,1.23,0,.8,.76,.73)
+  {const a=group(g,2.02,-.01,-.87,-.26);box(a,red,0,.63,0,.77,1.26,.7,.07);box(a,blue,0,1.23,0,.8,.76,.73)
   panel(a,0,1.27,.38,.68,.49,art[2]);box(a,gold,0,.86,.36,.84,.1,.43)
-  cy(a,dark,-.2,.963,.414,.03,.19);ball(a,red,-.2,1.06,.42,.075)
- }else{
+  cy(a,dark,-.2,.963,.414,.03,.19);ball(a,red,-.2,1.06,.42,.075)}
+  equipment(g,2)
+  break
+ case 'lab':
   windowArt(g,1.16,2,-1.666,2.24,1.11)
   poster(g,-1.3,2.07,-1.67,1.48,.91,7)
   cabinet(g,1.81,-.78,1.25)
   for(let k=0;k<2;k++)plant(g,1.92+k*.33,.973,-.74,.54-.1*k,[red,gold][k])
   for(let k=0;k<3;k++){let x=-1.48+.19*k;cy(g,[blue,pink,mint][k],x,1.055,-.5,.073,.27);cy(g,white,x,1.24,-.5,.057,.12)}
   plant(g,2,0,1.1,1.11,white)
-  const a=group(g,-2.27,0,-.98);cy(a,cream,0,.45,0,.321,.89)
+  {const a=group(g,-2.27,0,-.98);cy(a,cream,0,.45,0,.321,.89)
   cy(a,0x50acb7,0,.97,0,.299,.21);ball(a,0x98ecde,0,1.16,0,.28,.29,.28)
-  ring(a,cream,0,1.39,0,.19,.056);plant(a,0,1.38,0,.71,gold)
+  ring(a,cream,0,1.39,0,.19,.056);plant(a,0,1.38,0,.71,gold)}
+  equipment(g,3)
+  break
+ default:
+  workshopProps(g,model,spec)
+  break
  }
- equipment(g,i)
- batch(g)
- roomViews.set(id,{model,g})
 }
-for(const model of studio.rooms)if(model.id!==hubId)room(model)
+function attachRoomTag(view){
+ if(view.tag)return view.tag
+ const {id}=view.model
+ const tag=document.createElement('button')
+ tag.className='badge'+(id===hubId?' hub':'')
+ tag.style.setProperty('--color',hex(roomAccent(view.model)))
+ tag.textContent=roomName(view.model)
+ tag.dataset.action='room:'+id
+ labels.append(tag)
+ view.tag=tag
+ return tag
+}
+function attachRoomLight(view){
+ const {id}=view.model
+ if(roomLights.has(id))return roomLights.get(id)
+ const pos=view.spec?.light??{x:0,y:1.97,z:.34,distance:5.1}
+ const l=put(view.g,new T.PointLight(0xffb859,0,pos.distance),pos.x,pos.y,pos.z)
+ const state=studioLight(night)
+ l.visible=night
+ l.intensity=state.lamp
+ glows.push(l)
+ roomLights.set(id,l)
+ return l
+}
+function mountRoom(model){
+ if(roomViews.has(model.id))return roomViews.get(model.id)
+ const {id,x,z,yaw}=model
+ const spec=roomLayoutSpec(model)
+ const fabric=roomFabricFor(model)
+ const g=group(scene,x,0,z,yaw)
+ g.userData.room=id
+ floor(g,model,spec,fabric)
+ for(const station of studio.stations){
+  if(station.roomId!==id)continue
+  const item=index.desks.get(station.id)
+  desk(g,station.x,station.z,item.width,item.screen,item.accent)
+ }
+ populateRoomProps(g,model,spec)
+ batch(g)
+ const view={model,g,spec,fabric,tag:null}
+ roomViews.set(id,view)
+ rooms.push(view)
+ attachRoomLight(view)
+ attachRoomTag(view)
+ return view
+}
+for(const model of studio.rooms)if(model.id!==hubId&&!extraRoomIds.has(model.id))mountRoom(model)
 const hub=group(scene);hub.userData.room=hubId
 shadow(hub,0,-.671,.03,7.2,7,.4)
 cy(hub,oak,0,-.251,0,2.67,.43,2.58,64)
@@ -364,9 +508,13 @@ box(whiteboard,oak,0,1.428,0,2.133,1.196,.108,.077)
 panel(whiteboard,0,1.43,.058,2,1.09,art[0])
 plant(hub,1.51,.02,-1.68,.72,white);plant(hub,-1.51,.02,-1.68,.73,red)
 batch(hub)
-roomViews.set(hubId,{g:hub,model:index.hub})
-const rooms=[...roomViews.values()]
-let bridgeLayer=group(scene),meeting=false,night=false,edit=false,selected=null,meetingTime=0,clock=0
+const hubView={g:hub,model:index.hub,spec:null,fabric:null,tag:null}
+roomViews.set(hubId,hubView)
+rooms.push(hubView)
+attachRoomLight(hubView)
+attachRoomTag(hubView)
+for(const model of studio.rooms)if(extraRoomIds.has(model.id))mountRoom(model)
+let bridgeLayer=group(scene),meeting=false,edit=false,selected=null,meetingTime=0,clock=0
 const eyeMat=new T.MeshBasicMaterial({color:0xd1ffff})
 function buildBot(agent,i){
  const {id,color:c}=agent,station=index.stations.get(agent.stationId)
@@ -421,13 +569,13 @@ function rebuild(){
  scene.remove(bridgeLayer);bridgeLayer=group(scene)
  paths.clear()
  for(const bridge of studio.bridges){
-  const {fromId,approach}=bridge
-  const gate=world(fromId,bridge.gate.x,bridge.gate.z)
-  let end=gate.clone().normalize().multiplyScalar(2.53)
-  let len=gate.distanceTo(end),angle=Math.atan2(gate.x-end.x,gate.z-end.z)
-  let mid=end.clone().lerp(gate,.5)
+  const {fromId}=bridge
+  const roomModel=index.rooms.get(fromId)
+  const plan=bridgeRenderPlan(roomModel,index.hub)
+  const {len,angle,mid,plankCount}=plan
+  const gate=V(plan.worldGate.x,0,plan.worldGate.z)
+  const end=V(plan.hubEnd.x,0,plan.hubEnd.z)
   const p=group(bridgeLayer,mid.x,0,mid.z,angle)
-  let plankCount=Math.max(2,Math.ceil((len+.16)/.285))
   for(let k=0;k<plankCount;k++){
    let z=(len+.16)*((k+.5)/plankCount-.5)
    box(p,k%2?light:0xffcf8d,0,-.074,z,1.075,.129,(len+.16)/plankCount-.01,.016)
@@ -441,7 +589,7 @@ function rebuild(){
    }
    box(p,light,v*.493,.211,0,.075,.075,Math.max(.2,len-.12))
   }
-  paths.set(fromId,{gate,end,approach:world(fromId,approach.x,approach.z)})
+  paths.set(fromId,{gate,end,approach:world(fromId,plan.approach.x,plan.approach.z)})
  }
  batch(bridgeLayer)
  for(let b of bots){
@@ -491,17 +639,7 @@ rebuild()
 const icons={orbit:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M2 12h20M12 2c-6 7-6 13 0 20 6-7 6-13 0-20',move:'M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3M9 19l3 3 3-3M19 9l3 3-3 3',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',moon:'M20 15a9 9 0 0 1-11-11A9 9 0 1 0 20 15Z',team:'M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M1 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 0 4 5',minus:'M5 12h14',plus:'M5 12h14M12 5v14',focus:'M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5',help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.2',bell:'M4 17q2-3 2-8a6 6 0 0 1 12 0q0 5 2 8zM10 20q2 3 4 0M12 1v2M2 9l1-4M22 9l-1-4'}
 const icon=k=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="'+icons[k]+'"/></svg>'
 $$('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.i)))
-const labels=$('#labels'),map=$('#map'),dialog=$('dialog')
-const hex=n=>'#'+n.toString(16).padStart(6,'0')
-for(const r of rooms){
- const {id,name,accent}=r.model
- r.tag=document.createElement('button')
- r.tag.className='badge'+(id===hubId?' hub':'')
- r.tag.style.setProperty('--color',hex(accent))
- r.tag.textContent=name
- r.tag.dataset.action='room:'+id
- labels.append(r.tag)
-}
+const map=$('#map'),dialog=$('dialog')
 let tip=document.createElement('span');tip.id='tip';tip.hidden=true;labels.append(tip)
 let W,H,scale=1,zoom=1,targetZoom=1,angle=0,aGoal=0,elev=.56,eGoal=.56,centre=V(0,1.03,0),goal=centre.clone(),hover=null,focus=null,now=0,settled=true,drag=null,notice,modeTimer
 let mobile=()=>W<760&&H>W
@@ -531,9 +669,10 @@ function projected(p){p.project(camera);return [(p.x+1)*W/2,(1-p.y)*H/2]}
 function placeTags(){
  let used=[]
  for(let r of rooms){
-  let [x,y]=projected(r.g.position.clone());if(r.model.id!==hubId&&cos(angle)*r.g.position.z+sin(angle)*r.g.position.x<-.25){
-   y-=scale*zoom*(2.865*cos(elev)+2.04*sin(elev))+(mobile()?17:24)
-  }else y+=scale*zoom*(r.model.id===hubId?2.7:2.28)*sin(elev)+11
+  let [x,y]=projected(r.g.position.clone());const labelSpec=r.spec?.label
+  if(r.model.id!==hubId&&cos(angle)*r.g.position.z+sin(angle)*r.g.position.x<-.25){
+   y-=scale*zoom*((labelSpec?.backOffset??2.865)*cos(elev)+2.04*sin(elev))+(mobile()?17:24)
+  }else y+=scale*zoom*(r.model.id===hubId?2.7:(labelSpec?.frontOffset??2.28))*sin(elev)+11
   let visible=zoom<1.68&&!selected&&!focus&&x>28&&x<W-28&&y>(mobile()?115:80)&&y<H-73&&used.every(p=>Math.abs(x-p[0])>81||Math.abs(y-p[1])>30)
   if(visible)used.push([x,y])
   r.tag.hidden=!visible;r.tag.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0) translate(-50%,0)'
@@ -565,13 +704,23 @@ function defaultSnapshot(mode){
  applyLayout(indexWorld(next),mode==='portrait')
  return captureLayout(next)
 }
-function applySnapshotToScene(snapshot){
+function capturePreviewCoords(){
+ const coords=new Map()
+ for(const id of index.bridges.keys()){
+  const model=index.rooms.get(id)
+  if(model)coords.set(id,{x:model.x,z:model.z})
+ }
+ return coords
+}
+function applySnapshotToScene(snapshot,extraCoords=null){
  const nextWorld=restoreLayout(createWorld(),snapshot)
  const nextIndex=indexWorld(nextWorld)
  for(const id of index.bridges.keys()){
-  const target=nextIndex.rooms.get(id)
+  const target=extraCoords?.get(id)??nextIndex.rooms.get(id)
+  if(!target)continue
   const model=index.rooms.get(id)
   const view=roomViews.get(id)
+  if(!model||!view)continue
   model.x=target.x
   model.z=target.z
   view.g.position.set(model.x,0,model.z)
@@ -583,21 +732,36 @@ function readLayout(){
  activeMode=mode
  let state=modeStates[mode]
  if(!state){
-  const loaded=layoutStore.load(mode)
-  state=modeStates[mode]={
-   snapshot:loaded.snapshot,
-   canSave:loaded.canSave,
-   dirty:loaded.needsSave,
-   statusMessage:loaded.message
+  if(previewMode){
+   state=modeStates[mode]={
+    snapshot:defaultSnapshot(mode),
+    previewCoords:null,
+    canSave:false,
+    dirty:false,
+    statusMessage:PREVIEW_NOTICE
+   }
+  }else{
+   const loaded=layoutStore.load(mode)
+   state=modeStates[mode]={
+    snapshot:loaded.snapshot,
+    canSave:loaded.canSave,
+    dirty:loaded.needsSave,
+    statusMessage:loaded.message
+   }
   }
  }
- applySnapshotToScene(state.snapshot)
+ applySnapshotToScene(state.snapshot,previewMode?(state.previewCoords??previewInitialCoords):null)
  if(state.statusMessage)banner(state.statusMessage)
  else if(edit)banner('拖动工位岛重新布局 · 每间房在自己的分区内移动')
  else banner('')
 }
 function persist({force=false}={}){
  const state=modeStates[activeMode]
+ if(previewMode){
+  if(state)state.previewCoords=capturePreviewCoords()
+  banner(PREVIEW_NOTICE)
+  return false
+ }
  if(!state)return false
  state.snapshot=captureLayout(studio)
  if(!state.canSave){
@@ -670,10 +834,9 @@ function applyLighting(){
  for(const halo of halos)halo.visible=night
  bulbs.color.set(night?0xffe595:0xffce66)
 }
-for(let r of rooms){const l=put(r.g,new T.PointLight(0xffb859,0,5.1),0,1.97,.34);l.visible=false;glows.push(l)}
 applyLighting()
 const smallBot=agent=>'<i class="mini" style="--m:'+hex(agent.color)+'"></i>'
-const htmlText=text=>text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const htmlText=text=>String(text??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 function buttonList(roomId){
  return bots.filter(b=>!roomId||b.station.roomId===roomId).map(({agent})=>
   '<button class="person" data-action="bot:'+agent.id+'">'+smallBot(agent)+htmlText(agent.name)+'<small>'+htmlText(agent.role)+'</small></button>'
@@ -691,9 +854,13 @@ function inspect(id,isBot){
  if(isBot){
   const agent=view.agent
   const state=settled?(meeting?'讨论中 · 分享创作方案':agent.task):'正在路上…'
-  html='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(model.name)+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(state)+'</div><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'
+  html='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(state)+'</div><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'
  }else{
-  html='<h2>'+htmlText(model.name)+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':buttonList(id))
+  const list=buttonList(id)
+  const empty=model.theme==='workshop'
+   ?'<p>自定义工坊 · 暂无常驻成员</p>'
+   :'<p>当前房间暂无常驻成员</p>'
+  html='<h2>'+htmlText(roomName(model))+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':(list||empty))
  }
  $('#details').innerHTML=html;$('#inspector').hidden=false
  aGoal=Math.round(aGoal/tau)*tau+(meeting?0:model.yaw*.67);eGoal=isBot?.41:.53
@@ -735,8 +902,9 @@ document.addEventListener('click',e=>{
   const state=modeStates[activeMode]
   const hadNotice=!!state.statusMessage
   const next=defaultSnapshot(activeMode)
-  applySnapshotToScene(next)
+  applySnapshotToScene(next,previewMode?previewInitialCoords:null)
   state.snapshot=next
+  if(previewMode)state.previewCoords=capturePreviewCoords()
   if(!edit)setMode(true)
   else{fit();targetZoom*=.8;eGoal=.74}
   if(persist({force:true})&&!hadNotice)banner('拖动工位岛重新布局 · 每间房在自己的分区内移动')
@@ -806,8 +974,9 @@ map.onpointermove=e=>{
  else if(drag.target){
  let p=level(x,y).sub(drag.start).add(drag.origin),sg=Math.sign(drag.origin.x),sz=Math.sign(drag.origin.z)
  const {model,g}=drag.target
- model.x=sg*clamp(p.x*sg,mobile()?3.45:5.04,13.9)
- model.z=sz*clamp(p.z*sz,mobile()?5.45:3.25,11.9)
+ const isExtra=extraRoomIds.has(model.id)
+ model.x=isExtra||sg===0?clamp(p.x,-13.9,13.9):sg*clamp(p.x*sg,mobile()?3.45:5.04,13.9)
+ model.z=isExtra||sz===0?clamp(p.z,-11.9,11.9):sz*clamp(p.z*sz,mobile()?5.45:3.25,11.9)
  g.position.set(model.x,0,model.z);rebuild()
  }else if(edit)move(x-lx,y-ly)
  else{aGoal-=(x-lx)*.007;eGoal=clamp(eGoal+(y-ly)*.005,.14,1.38)}
@@ -816,6 +985,12 @@ function recordDraggedState(target,startRoom,notifyUnsaved=false){
  const state=modeStates[activeMode]
  if(!state||!target||!startRoom)return false
  const changed=target.model.x!==startRoom.x||target.model.z!==startRoom.z
+ if(previewMode){
+  state.previewCoords=capturePreviewCoords()
+  state.dirty=false
+  state.statusMessage=PREVIEW_NOTICE
+  return changed
+ }
  state.snapshot=captureLayout(studio)
  if(!changed)return false
  state.dirty=true
@@ -858,7 +1033,7 @@ layout();fit();updateCamera(1)
 function draw(t){
  if(t-now<24){requestAnimationFrame(draw);return}let d=Math.min(.4,Math.max(.001,(t-now)/1000));now=t;clock+=d
  const done=animateBots(clock,d)
- if(done&&!settled){settled=true;banner(meeting?'6 位成员已到齐 · 会议中':'成员已回到工位',2700)}
+ if(done&&!settled){settled=true;banner(meeting?studio.agents.length+' 位成员已到齐 · 会议中':'成员已回到工位',2700)}
  updateCamera(d)
  const isol=selected?(meeting?hubId:botViews.get(selected).station.roomId):focus
  const isolated=!!isol&&zoom>1.28&&settled
