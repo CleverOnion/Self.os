@@ -204,3 +204,56 @@ test('world validation checks theme, optional room dimensions, wallSide, hub rad
     assert.throws(() => indexWorld(w), reason)
   }
 })
+
+test('indexWorld indexes catalog objects across built-in and workshop rooms stably after JSON roundtrip and reverse', () => {
+  const w = createWorld()
+  addWorkshopRoom(w, { width: 5.2, depth: 3.8 })
+  const catalogItems = [
+    { id: 'obj-ws-wb', kind: 'workbench', roomId: 'room-workshop', x: 0, z: 0.6, width: 1.8, depth: 0.8 },
+    { id: 'obj-ws-tm', kind: 'terminal', roomId: 'room-workshop', x: -1.6, z: -0.6, screen: 4 },
+    { id: 'obj-ws-pl', kind: 'plant', roomId: 'room-workshop', x: 1.8, z: 1.0, scale: 1.2 },
+    { id: 'obj-ws-ps', kind: 'poster', roomId: 'room-workshop', x: -0.6, art: 3 },
+    { id: 'obj-ws-nb', kind: 'noticeboard', roomId: 'room-workshop', x: 1.0, y: 2.0 },
+    { id: 'obj-ws-lp', kind: 'lamp', roomId: 'room-workshop', x: 1.6, z: -0.9 },
+    { id: 'obj-lab-pl', kind: 'plant', roomId: 'room-lab', x: 2.0, z: 1.1, scale: 0.9 }
+  ]
+  w.objects.push(...catalogItems)
+  for (const collection of Object.values(w)) if (Array.isArray(collection)) collection.reverse()
+  const roundtripped = JSON.parse(JSON.stringify(w))
+  const before = JSON.stringify(roundtripped)
+  const index = indexWorld(roundtripped)
+  assert.equal(JSON.stringify(roundtripped), before)
+
+  assert.equal(index.objects.size, 7 + catalogItems.length)
+  assert.equal(index.roomObjects.get('room-workshop').length, 6)
+  assert.equal(index.roomObjects.get('room-lab').length, 1)
+  assert.deepEqual(index.roomObjects.get('room-research'), [])
+  assert.deepEqual(index.roomObjects.get('room-design'), [])
+  assert.deepEqual(index.roomObjects.get('room-dev'), [])
+  assert.equal(index.roomObjects.has('room-meeting'), false)
+
+  for (const item of catalogItems) {
+    const indexed = index.objects.get(item.id)
+    assert.ok(indexed)
+    assert.equal(indexed.kind, item.kind)
+    assert.equal(indexed.roomId, item.roomId)
+    assert.ok(index.roomObjects.get(item.roomId).includes(indexed))
+  }
+  assert.equal(index.objects.get('desk-research-left').kind, 'desk')
+  assert.equal(index.objects.get('board-meeting').kind, 'board')
+})
+
+test('indexWorld rejects catalog objects targeting meeting room, unknown room, unknown kind, duplicate ID, or out-of-bounds', () => {
+  const cases = [
+    [w => w.objects.push({ id: 'bad-meeting', kind: 'plant', roomId: 'room-meeting', x: 0, z: 0 }), /roomId/],
+    [w => w.objects.push({ id: 'bad-room', kind: 'plant', roomId: 'room-unknown', x: 0, z: 0 }), /roomId/],
+    [w => w.objects.push({ id: 'bad-kind', kind: 'sofa', roomId: 'room-lab', x: 0, z: 0 }), /kind|Invalid world/],
+    [w => w.objects.push({ id: 'desk-research-left', kind: 'plant', roomId: 'room-lab', x: 0, z: 0 }), /duplicate/i],
+    [w => w.objects.push({ id: 'bad-bounds', kind: 'workbench', roomId: 'room-lab', x: 2.5, z: 0 }), /Invalid world|Invalid asset/]
+  ]
+  for (const [mutate, reason] of cases) {
+    const w = createWorld()
+    mutate(w)
+    assert.throws(() => indexWorld(w), reason)
+  }
+})

@@ -1,3 +1,5 @@
+import { isCatalogAsset, validateCatalogObject } from './asset-catalog.js'
+
 // Stable identifiers are part of the save contract. Never derive them from labels or array slots.
 export function createWorld() {
   return {
@@ -74,6 +76,7 @@ export function indexWorld(world) {
 
   const rooms = new Map(), stations = new Map(), agents = new Map()
   const bridges = new Map(), desks = new Map(), occupied = new Set()
+  const objects = new Map(), roomObjects = new Map()
   let hub, board
   for (const room of world.rooms) {
     coordinates(room, room)
@@ -101,6 +104,9 @@ export function indexWorld(world) {
   check(hub, 'missing meeting room')
   const island = id => rooms.has(id) && id !== hub.id
   for (const id of legacyIds) check(island(id), 'missing legacy room ' + id)
+  for (const room of world.rooms) {
+    if (room.id !== hub.id) roomObjects.set(room.id, [])
+  }
   for (const station of world.stations) {
     check(island(station.roomId), station.id + ' roomId')
     coordinates(station, station)
@@ -121,10 +127,23 @@ export function indexWorld(world) {
       check(Number.isFinite(item.width) && item.width > 0 && Number.isInteger(item.screen)
         && item.screen >= 0 && item.screen <= 8, item.id + ' desk')
       desks.set(item.stationId, item)
-    } else {
-      check(item.kind === 'board' && !board && item.roomId === hub.id, item.id + ' board')
+      objects.set(item.id, item)
+    } else if (item.kind === 'board') {
+      check(!board && item.roomId === hub.id, item.id + ' board')
       coordinates(item, item)
       board = item
+      objects.set(item.id, item)
+    } else if (isCatalogAsset(item.kind)) {
+      check(island(item.roomId), item.id + ' roomId')
+      try {
+        validateCatalogObject(item, rooms.get(item.roomId))
+      } catch (err) {
+        check(false, item.id + ' ' + err.message)
+      }
+      objects.set(item.id, item)
+      roomObjects.get(item.roomId).push(item)
+    } else {
+      check(false, item.id + ' unknown kind')
     }
   }
   check(board && desks.size === stations.size, 'missing board or desk')
@@ -137,7 +156,7 @@ export function indexWorld(world) {
   }
   check(bridges.size === rooms.size - 1, 'missing bridge')
   const defaults = new Map(world.rooms.map(({id,x,z}) => [id,{x,z}]))
-  return { rooms, stations, agents, desks, board, hub, bridges, defaults }
+  return { rooms, stations, agents, desks, board, hub, bridges, defaults, objects, roomObjects }
 }
 
 // self-studio-3d-v2 stores anonymous pairs. Only this boundary knows the old order.
