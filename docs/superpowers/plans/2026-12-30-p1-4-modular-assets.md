@@ -11,7 +11,7 @@
 | 任务编号 | 名称 | 核心交付 | 状态 |
 |---|---|---|---|
 | **MA-01** | 模块化资产目录、房间内摆放校验与世界物件索引 | 新增纯数据模块 `src/asset-catalog.js`（8 类可复用家具/设备目录、参数与房间边界校验、地面物件冲突检测）；向后兼容扩展 `src/world.js` 支持 `roomId` 绑定的目录物件与 `index.objects` / `index.roomObjects` 索引；新增 `tests/asset-catalog.test.js` 并补充 `tests/world.test.js` | 已验收（`7251000`） |
-| **MA-02** | 模块化 3D 资产渲染工厂、场景接入与物件检视 | 新增 `src/asset-renderer.js` 解耦可复用 Three.js 家具/设备构建器（含接触阴影、夜晚暖光与屏幕响应）；在 `src/entry.js` 按 `index.roomObjects` 渲染数据驱动物件并支持点击物件检视详情；隔离浏览器实测 4 岛零回归 + 多房间复用资产昼夜/旋转/点击检视 | 待派发 |
+| **MA-02** | 模块化 3D 资产渲染工厂、场景接入与物件检视 | 新增 `src/asset-renderer.js` 解耦可复用 Three.js 家具/设备构建器（含接触阴影、夜晚暖光与屏幕响应）；在 `src/entry.js` 按 `index.roomObjects` 渲染数据驱动物件并支持点击物件检视详情；隔离浏览器实测 4 岛零回归 + 多房间复用资产昼夜/旋转/点击检视 | 已验收 |
 
 ---
 
@@ -173,3 +173,14 @@
      - 截屏核验白昼/夜晚下 8 类复用资产全部正常渲染、夜晚暖光点亮、接触阴影清晰；
      - 点击研究室或木工坊内的 `terminal` / `noticeboard` 物件（通过画布或房间详情列表），右侧详情面板正确展示中文名称、类别、房间名与描述，并可点击「查看房间」切换回房间详情；
      - 布置模式拖动带模块化物件的房间，物件随房同步移动无脱离、无报错、`localStorage` 零污染、控制台零异常。
+
+### 2026-12-30 · MA-02 审查、修复与隔离浏览器验收记录（P1.4 全里程碑收官）
+
+- **执行记录**：Orca Run `run_c2b5978ba6bd`，基线 `d2cff2b`，`phase1/modular-assets`。
+- [x] **Developer TDD 交付（Antigravity · Gemini Helium）**：新增 `src/asset-renderer.js`、`tests/asset-renderer.test.js` 并接入 `src/entry.js`，84/84 测试与构建通过。
+- [x] **独立 Reviewer R1 对抗审查（Antigravity · Gemini Neon, medium，只读）**：检出 `R1-1`（`renderCatalogObject` 缺失可选字段 spec 默认值兜底）与建议 `R1-2`（`placeTags` 显式包含 `!selectedObject`）；其余 `batch(g)` 顺序、raycaster 优先级、世界坐标聚焦、隔离与零回归全过。
+- [x] **R1 修复与方案 A 主会话复审**：发回原 Developer 一次性修复 `resolveRenderItem` 兜底并补充最小输入单测，修复 `placeTags`；复跑 `npm.cmd run check` **85/85 测试通过并重建 `dist/studio.js`**。
+- [x] **Orca 隔离浏览器端到端实测**（profile `wg02-verify`）：
+  1. 8 类复用资产跨内置研究室与第 5 座模组工坊注入实测：白昼/夜晚截屏核验全部 8 类资产渲染协调、接地阴影与夜晚暖光点亮正常；
+  2. 模组工坊详情面板列出全部 8 项物件按钮，点击「仿真实验台」展示名称/设备类别/房间名/描述并隐藏浮动标签（`visibleBadges: 0`）；
+  3. 默认 4 岛页零回归、哨兵 `localStorage` 零新增键、控制台零异常。
