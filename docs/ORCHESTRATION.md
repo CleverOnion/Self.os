@@ -118,14 +118,12 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - **更新时间**：2026-12-30
 - **交出方 Planner**：Antigravity · Gemini Neon（高推理）
-- **预期接手方**：当前值班 Planner（继续派发 MA-01）或额度重置后的 Codex · GPT-6.3-Astra
-- **工作目录与分支**：`F:\code\new\Self.os` · `main`（已关联公开仓库 `https://github.com/CleverOnion/Self.os`，即将切出 `phase1/modular-assets` 执行 P1.4）
-- **当前最新功能提交**：`d749e64`（P1.3 全部提交已 fast-forward 合入 `main` 并推送 `origin/main`）
+- **预期接手方**：当前值班 Planner（用户已授权持续自主推进至 Phase 1 完成）或额度重置后的 Codex · GPT-6.3-Astra
+- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/canvas-builder`（`main` 已合入 P1.4 并推送 `origin/main`）
+- **当前最新功能提交**：`457c03e`（P1.4 全部合入 `main` 并推送 `origin/main`）
 - **本次规划与编排已完成事项**：
-  1. 将 P1.3（`phase1/world-gen`：WG-01 `cdc2969` + WG-02 `1d95b34` + WG-03 `d749e64`）fast-forward 合入 `main` 并推送至 `origin/main`。
-  2. 完成 **P1.4（模块化家具与设备复用）** 立项与拆解，编写 [2026-12-30-p1-4-modular-assets.md](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（MA-01 纯数据资产目录 + `world.js` 房间物件索引；MA-02 3D 模块化资产渲染工厂与物件点击检视），并起草完成自包含的 **MA-01 任务书**。
-  3. 同步更新 [STATUS.md](STATUS.md)、[ROADMAP.md](ROADMAP.md) 与本交接快照。
+  1. 完成 **P1.4（模块化家具与设备复用）** 全部两项（MA-01 `7251000` + MA-02 `457c03e`），85/85 测试与构建通过、独立审查闭环、隔离浏览器 8 类资产跨房间实测通过，已 fast-forward 合入 `main` 并推送 `origin/main`。
+  2. 完成 **P1.5（画布内建造、编辑与撤销）** 立项并编写 [2026-12-30-p1-5-canvas-builder.md](superpowers/plans/2026-12-30-p1-5-canvas-builder.md)（BD-01 建造命令引擎+撤销/重做栈+独立增量存档；BD-02 画布建造工具栏+3D动态增删挂载+持久化接入）。
 - **尚未解决 / 待推进事项**：
-  - 从最新 `main` 切出 `phase1/modular-assets` 分支，通过 Orca 派发 Developer（`antigravity` / `gemini-helium`）执行 **MA-01**，交付后按方案 A 派发独立只读 Reviewer 审查。
-  - MA-01 验收通过后再细化并派发 MA-02，并在隔离浏览器完成 4 岛回归 + 多房间复用资产与点击检视实测。
-- **下一步建议**：确认用户同意启动后，切出 `phase1/modular-assets` 并直接通过 Orca 派发 **MA-01**。
+  - 在 `phase1/canvas-builder` 推进 BD-01 -> BD-02 并合入 `main`，随后按路线图推进 P1.6（物件绑定真实功能）、P1.7（成员寻路与动作）、P1.8（世界操作接口与 Phase 1 综合验收）。
+- **下一步建议**：在 `phase1/canvas-builder` 通过 Orca 派发 **BD-01** 给 Developer（`gemini-helium`）。

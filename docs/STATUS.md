@@ -1,18 +1,18 @@
 # Self.os 当前状态
 
-更新于 2026-12-30。`main` 已合入 P1.1、P1.2 与 **P1.3（WG-01 + WG-02 + WG-03）** 并同步至 `https://github.com/CleverOnion/Self.os`（`origin/main`）；现已立项 **P1.4（模块化家具与设备复用）**。精确版本看 `git log -1 --oneline`。本页由当前值班 Planner 维护。
+更新于 2026-12-30。`main` 已合入 P1.1 ~ **P1.4（MA-01 + MA-02）** 并同步至 `https://github.com/CleverOnion/Self.os`（`origin/main`）；现已立项 **P1.5（画布内建造、编辑与撤销）**。精确版本看 `git log -1 --oneline`。本页由当前值班 Planner 维护。
 
-## 当前状态 · P1.3 已合入 main，已立项 P1.4（待派发 MA-01）
+## 当前状态 · P1.4 已合入 main，已立项 P1.5（启动 BD-01）
 
-- **P1.3（数据驱动生成房间、碰撞检测与动态连桥）已 fast-forward 合入 `main` 并推送 `origin/main`**（73/73 测试与构建全绿，WG-01/WG-02/WG-03 全流程审查与隔离浏览器实测通过）。
-- **P1.4（模块化家具与设备复用）已立项拆分**，总计划与首个任务书 [MA-01](superpowers/plans/2026-12-30-p1-4-modular-assets.md) 已就绪，准备切出 `phase1/modular-assets` 分支通过 Orca 派发 Developer 执行（不启动 Ralph）。
+- **P1.4（模块化家具与设备复用，MA-01 `7251000` + MA-02 `457c03e`）已 fast-forward 合入 `main` 并推送 `origin/main`**（85/85 测试与构建通过，独立 Reviewer 闭环通过，Orca 隔离浏览器完成 8 类模块化资产跨房间复用白昼/夜晚截屏、点击物件详情检视与 4 岛零回归实测）。
+- **P1.5（画布内建造、编辑与撤销）已立项拆分**，总计划与首个任务书 [BD-01](superpowers/plans/2026-12-30-p1-5-canvas-builder.md) 已就绪，正在 `phase1/canvas-builder` 通过 Orca 编排自主推进 Phase 1 剩余阶段（P1.5 -> P1.8，用户已授权持续推进至 Phase 1 完成）。
 
-**Orca 多模型研发编排体系已落地并稳定跑通连续 4 项完整闭环**（WS-02、WG-01、WG-02、WG-03，详见 [研发编排手册](ORCHESTRATION.md) 与 D09）。Codex 额度重置后可直接读取 [ORCHESTRATION.md](ORCHESTRATION.md) 底部交接快照反向接手。
+**Orca 多模型研发编排体系已稳定跑通连续 6 项完整闭环**（WS-02、WG-01~03、MA-01~02，详见 [研发编排手册](ORCHESTRATION.md) 与 D09）。Codex 额度重置后可直接读取 [ORCHESTRATION.md](ORCHESTRATION.md) 底部交接快照反向接手。
 
 | 项目 | 接手信息 |
 |---|---|
 | 开发目录 | `F:\code\new\Self.os`，GitHub 公开仓库 `https://github.com/CleverOnion/Self.os`（`origin`） |
-| 分支 | `main` 已同步至 `origin/main`（包含 VIS-01、P1.1、P1.2、P1.3 与 Orca 编排体系）；即将切出 `phase1/modular-assets` 执行 P1.4（MA-01 -> MA-02）。启动前核实实际分支和干净状态 |
+| 分支 | `main` 已同步至 `origin/main`（包含 VIS-01、P1.1~P1.4 与 Orca 编排体系）；当前正在 `phase1/canvas-builder` 执行 P1.5（BD-01 -> BD-02）。启动前核实实际分支和干净状态 |
 | 协调者 | Orca 编排中心（Planner 首选 Codex，备用 Gemini Neon，当前交接快照见 [ORCHESTRATION.md](ORCHESTRATION.md)） |
 | 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，桌面/竖屏支持跨象限自由布置、自动避让碰撞、动态连桥与稳定 ID 持久化保存，顶部「想法」可录入、归档与恢复。`npm.cmd run check` 测试并构建 |
 | 工具 | 本机 Orca 1.4.327 编排。Developer 默认 Gemini Helium（Antigravity）；Planner 首选 Codex、备用 Gemini Neon；Reviewer 首选 Codex、备用方案 A 为 `gemini-4-neon --effort medium`（小修复由主会话顺手复审）。Superpowers 7.1.0。Ralph 保留为备选 |
@@ -20,6 +20,7 @@
 
 ## 已验收的工作
 
+- P1.4 已合入 `main` 并推送 `origin/main`（`phase1/modular-assets` fast-forward 合入）：包含 [MA-01](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（`7251000`）与 [MA-02](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（`457c03e`），建立 8 类模块化家具与设备目录（`src/asset-catalog.js`）、世界物件索引（`index.objects`/`index.roomObjects`）、3D 资产渲染工厂（`src/asset-renderer.js`）与画布物件点击检视；85/85 测试与构建通过，隔离浏览器实测 8 类资产跨房间白昼/夜晚渲染与检视通过、控制台零异常。
 - P1.3 已合入 `main` 并推送 `origin/main`（`phase1/world-gen` fast-forward 合入）：包含 [WG-01](superpowers/plans/2026-12-30-p1-3-world-gen.md)（`cdc2969`）、[WG-02](superpowers/plans/2026-12-30-p1-3-world-gen.md)（`1d95b34`）与 [WG-03](superpowers/plans/2026-12-30-p1-3-world-gen.md)（`d749e64`），实现房间占地几何、精确 2D OBB/圆岛碰撞与贴边滑动、动态连桥选边、自定义工坊生成、跨象限自由拖拽与碰撞保护态存档；73/73 测试与构建通过，独立 Reviewer 全过，隔离浏览器端到端实测通过、控制台零异常。
 - P1.2 已合入 `main`（`phase1/world-save` fast-forward 合入 `main`）：包含 [WS-01 · 内存快照](superpowers/plans/2026-12-30-layout-snapshot.md)（`086bcd2`）与 [WS-02 · 浏览器布局存档与旧布局迁移](superpowers/plans/2026-12-30-world-save.md)（`6905151`）。WS-02 通过 Orca 编排全流程验收：Developer（Gemini Helium）按 TDD 交付，独立 Reviewer（Gemini Neon）首轮发现 R1-1/R1-2/R1-3 经修复后 R2 复审通过，53 项全量测试与构建通过，Orca 内置隔离浏览器 5 组端到端实测通过、控制台零异常。
 - P1.1 的 [Ralph 清单](../scripts/ralph/prd.json) 和 [记录](../scripts/ralph/progress.txt) 只保留已完成的 WM-01 与 WM-02。当前任务从本页领取。
