@@ -49,9 +49,69 @@
     <span>目标房间</span>
     <select id="build-room-select"></select>
   </label>
+  <label class="build-field" for="build-binding-select">
+    <span>绑定功能</span>
+    <select id="build-binding-select">
+      <option value="default">品类默认</option>
+      <option value="none">不绑定功能</option>
+      <option value="inbox">想法收件箱</option>
+      <option value="notes">研究便签</option>
+      <option value="experiment">迷宫策略实验台</option>
+    </select>
+  </label>
   <p id="build-message" role="status"></p>
   <div id="build-asset-list" class="build-assets" role="group" aria-label="选择物件"></div>
   <small class="build-hint">自动寻找房间内无碰撞空位，放置后可撤销或移除。</small>
+</section>
+<section id="object-notes" hidden>
+  <h2 id="object-notes-title">研究便签</h2>
+  <form id="object-notes-form" method="dialog">
+    <textarea id="object-notes-input" name="note" aria-label="便签内容" placeholder="记录线索、观察或待验证假设…" rows="3" maxlength="200"></textarea>
+    <div><small>按物件独立保存</small><button id="object-notes-submit" type="submit" class="cta">添加便签</button></div>
+  </form>
+  <p id="object-notes-message" role="status"></p>
+  <ul id="object-notes-list" aria-label="物件便签列表"></ul>
+</section>
+<section id="object-experiment" hidden>
+  <h2 id="object-experiment-title">迷宫策略实验台</h2>
+  <div class="exp-stage">
+    <canvas id="maze-canvas" width="240" height="240" aria-label="6×6 迷宫策略轨迹预览"></canvas>
+    <div class="exp-legend" aria-hidden="true">
+      <span><i class="lg-start"></i>起点</span>
+      <span><i class="lg-goal"></i>终点</span>
+      <span><i class="lg-wall"></i>障碍墙</span>
+      <span><i class="lg-hazard"></i>高风险格</span>
+      <span><i class="lg-path"></i>策略轨迹</span>
+    </div>
+  </div>
+  <form id="experiment-form" method="dialog">
+    <div class="exp-controls">
+      <label class="exp-field" for="exp-goal-reward">
+        <span>终点奖励 <output id="exp-goal-value">10</output></span>
+        <input id="exp-goal-reward" name="goalReward" type="range" min="1" max="20" step="1" value="10">
+      </label>
+      <label class="exp-field" for="exp-step-penalty">
+        <span>步长惩罚 <output id="exp-step-value">1</output></span>
+        <input id="exp-step-penalty" name="stepPenalty" type="range" min="0.1" max="5" step="0.1" value="1">
+      </label>
+      <label class="exp-field" for="exp-explore-rate">
+        <span>探索率 <output id="exp-explore-value">0.15</output></span>
+        <input id="exp-explore-rate" name="exploreRate" type="range" min="0" max="1" step="0.05" value="0.15">
+      </label>
+    </div>
+    <div class="exp-stats" aria-label="实验统计">
+      <div><small>策略</small><strong id="exp-strategy">-</strong></div>
+      <div><small>步数</small><strong id="exp-steps">-</strong></div>
+      <div><small>成功率</small><strong id="exp-success">-</strong></div>
+      <div><small>总奖励</small><strong id="exp-reward">-</strong></div>
+      <div><small>累计运行</small><strong id="exp-runs">0 次</strong></div>
+    </div>
+    <div class="exp-actions">
+      <button type="submit" class="cta">运行实验</button>
+      <button id="exp-reset" type="button" class="cta ghost">重置默认</button>
+    </div>
+  </form>
+  <p id="exp-message" role="status"></p>
 </section>
 </dialog>
 <div id="loading">正在搭建工作室…</div>

@@ -328,6 +328,46 @@ test('addObject and removeObject enforce protection, room limits, desk collision
   assert.equal(session.getState().customObjectCount, 1)
 })
 
+test('addObject preserves optional binding including explicit null and isolates binding copies', () => {
+  const session = createBuildSession(createWorld())
+  const inputBinding = { app: 'notes' }
+  const withBinding = session.addObject({
+    roomId: 'room-dev',
+    kind: 'terminal',
+    binding: inputBinding
+  })
+  assert.equal(withBinding.ok, true)
+  inputBinding.app = 'inbox'
+  assert.deepEqual(withBinding.object.binding, { app: 'notes' })
+  assert.deepEqual(
+    session.getState().world.objects.find(o => o.id === withBinding.object.id).binding,
+    { app: 'notes' }
+  )
+
+  const explicitNull = session.addObject({
+    roomId: 'room-dev',
+    kind: 'noticeboard',
+    binding: null
+  })
+  assert.equal(explicitNull.ok, true)
+  assert.equal(Object.hasOwn(explicitNull.object, 'binding'), true)
+  assert.equal(explicitNull.object.binding, null)
+
+  const omitted = session.addObject({
+    roomId: 'room-dev',
+    kind: 'plant'
+  })
+  assert.equal(omitted.ok, true)
+  assert.equal(Object.hasOwn(omitted.object, 'binding'), false)
+
+  const invalid = session.addObject({
+    roomId: 'room-dev',
+    kind: 'lamp',
+    binding: { app: 'unknown' }
+  })
+  assert.equal(invalid.ok, false)
+})
+
 test('undo and redo restore full world snapshots, clear redo on new mutation, and enforce maxHistory', () => {
   const session = createBuildSession(createWorld(), { maxHistory: 3 })
   const s0 = session.getState().world

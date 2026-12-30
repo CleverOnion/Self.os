@@ -65,6 +65,57 @@ body.night #build-message{color:#ff9a85}
 #idea-list button{flex:none;min-height:34px;padding:0 13px;border:1px solid var(--stroke);border-radius:18px;font-size:13px;color:var(--ink)}
 #idea-list button:hover,#idea-filters button:hover{background:var(--stroke)}
 @media(max-width:390px){dialog:has(#inbox:not([hidden])){padding:22px 18px}#idea-list button{min-height:40px}}
+.binding-card{display:flex;flex-direction:column;gap:4px}
+.binding-card strong{font-size:14px;font-weight:600;color:var(--ink)}
+.binding-card small{font-size:12px;color:var(--faint)}
+.cta.ghost{background:transparent;color:var(--ink);border:1px solid var(--stroke)}
+.cta.ghost:hover{background:#9d927819;color:var(--ink)}
+#object-notes-form textarea{display:block;width:100%;resize:vertical;font:inherit;font-size:15px;line-height:1.5;color:inherit;background:var(--paper);border:1px solid var(--stroke);border-radius:14px;padding:12px;user-select:text}
+#object-notes-form textarea:focus{outline:2px solid #ffa14c;outline-offset:2px}
+#object-notes-form div{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:12px 0}
+#object-notes-form button{margin:0}
+#object-notes-message{font-size:13px;margin:6px 0}
+#object-notes-message:empty{display:none}
+#object-notes-list{list-style:none;margin:8px 0 0;padding:0;user-select:text}
+#object-notes-list li{border-top:1px solid var(--stroke);padding:12px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:14px}
+#object-notes-list small{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;white-space:normal;font-size:12px}
+#object-notes-list button{flex:none;min-height:32px;padding:0 12px;border:1px solid var(--stroke);border-radius:16px;font-size:12px;color:var(--ink)}
+#object-notes-list button:hover{background:var(--stroke)}
+dialog:has(#object-experiment:not([hidden])){width:min(492px,94vw)}
+.exp-stage{display:flex;align-items:center;gap:16px;margin:8px 0 14px;padding:12px;border-radius:16px;background:var(--paper);border:1px solid var(--stroke)}
+#maze-canvas{display:block;flex:none;width:240px;height:240px;border-radius:10px;background:var(--paper)}
+.exp-legend{display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--faint)}
+.exp-legend span{display:flex;align-items:center;gap:8px}
+.exp-legend i{display:inline-block;width:12px;height:12px;border-radius:3px;flex:none}
+.lg-start{background:#3d7ee8;border-radius:50%!important}
+.lg-goal{background:#32a87b;border-radius:50%!important}
+.lg-wall{background:#524943}
+body.night .lg-wall{background:#101522;border:1px solid #3b4964}
+.lg-hazard{background:#f5cdc4;border:1px solid #c4442b}
+body.night .lg-hazard{background:#b84231;border-color:#ffbeae}
+.lg-path{height:4px!important;background:#e86826}
+body.night .lg-path{background:#ffb84d}
+.exp-controls{display:flex;flex-direction:column;gap:10px;margin:10px 0 14px}
+.exp-field{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600}
+.exp-field span{display:flex;justify-content:space-between;align-items:center}
+.exp-field output{font-variant-numeric:tabular-nums;color:var(--faint);font-weight:600}
+.exp-field input[type=range]{width:100%;accent-color:#f36324;cursor:pointer}
+.exp-stats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:10px 0 14px}
+.exp-stats div{display:flex;flex-direction:column;gap:2px;padding:8px 6px;border-radius:12px;background:var(--paper);border:1px solid var(--stroke);text-align:center}
+.exp-stats small{font-size:11px;color:var(--faint)}
+.exp-stats strong{font-size:13px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.exp-actions{display:flex;gap:8px;align-items:center}
+.exp-actions .cta{margin:0;flex:1}
+#exp-message{font-size:13px;margin:10px 0 0;line-height:1.5}
+#exp-message:empty{display:none}
+@media(max-width:480px){
+dialog:has(#object-notes:not([hidden])),dialog:has(#object-experiment:not([hidden])){padding:20px 16px;width:94vw;max-height:84dvh}
+.exp-stage{flex-direction:column;gap:10px;padding:10px}
+.exp-legend{flex-direction:row;flex-wrap:wrap;justify-content:center;gap:6px 12px}
+.exp-stats{grid-template-columns:repeat(3,minmax(0,1fr))}
+#object-notes-list button{min-height:38px}
+.exp-actions .cta{min-height:40px}
+}
 @media(max-width:1060px){header b,header .sep,.info span{display:none}}
 @media(max-width:850px){.tools{gap:8px}.tools button{padding:0 11px}}
 @media(max-width:760px){

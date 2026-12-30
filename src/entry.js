@@ -1,6 +1,9 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
+import {createInbox} from './inbox.js'
+import {resolveObjectBinding, getBindingApp, createObjectNotesStore, createExperimentStore} from './object-bindings.js'
+import {bindObjectNotesView, bindExperimentView} from './object-app-view.js'
 import {createWorld, indexWorld, applyLayout} from './world.js'
 import {listAssets, isCatalogAsset, validateCatalogObject} from './asset-catalog.js'
 import {renderCatalogObject} from './asset-renderer.js'
@@ -99,6 +102,18 @@ function loadStudioWorld(){
  }
 }
 const {world:previewWorld,preview:previewMode,extraRoomIds,previewInitialCoords}=loadStudioWorld()
+function createMemoryStorage(){
+ const map=new Map()
+ return {
+  getItem:key=>map.has(key)?map.get(key):null,
+  setItem:(key,value)=>{map.set(key,String(value))},
+  removeItem:key=>{map.delete(key)}
+ }
+}
+const previewAppStorage=previewMode?createMemoryStorage():null
+const getAppStorage=()=>previewMode?previewAppStorage:window.localStorage
+const objectNotesStore=createObjectNotesStore(getAppStorage)
+const experimentStore=createExperimentStore(getAppStorage)
 const layoutStore=createLayoutStore(()=>window.localStorage)
 const customWorldStore=createCustomWorldStore(()=>window.localStorage)
 const modeStates={desktop:null,portrait:null}
@@ -1121,6 +1136,7 @@ function changeLight(){
  night=!night;document.body.classList.toggle('night',night)
  $('#day').innerHTML=icon(night?'moon':'sun');$('#day').ariaLabel=night?'切换到白天':'切换到夜晚'
  applyLighting()
+ if(dialog.open&&!$('#object-experiment').hidden)experimentView.redraw(night)
 }
 function applyLighting(){
  const state=studioLight(night)
@@ -1151,19 +1167,49 @@ function objectButtonList(roomId){
   return '<button class="person" data-action="object:'+item.id+'">'+htmlText(spec.label)+'<small>'+htmlText(catLabel)+'</small></button>'
  }).join('')+'</div>'
 }
+function objectBindingSummary(objectId,binding){
+ if(!binding)return null
+ const appSpec=getBindingApp(binding.app)
+ if(!appSpec)return null
+ let detail=''
+ if(appSpec.app==='inbox'){
+  try{
+   const count=createInbox(getAppStorage()).list('pending').length
+   detail='待处理想法 '+count+' 条'
+  }catch{
+   detail='无法读取收件箱状态'
+  }
+ }else if(appSpec.app==='notes'){
+  const summary=objectNotesStore.summary(objectId)
+  detail=summary.protected?'便签存储处于保护状态':'已保存便签 '+summary.count+' 条'
+ }else if(appSpec.app==='experiment'){
+  const loaded=experimentStore.get(objectId)
+  if(loaded.protected)detail='实验记录处于保护状态'
+  else if(!loaded.entry)detail='尚未运行实验'
+  else detail='已运行 '+loaded.entry.runs+' 次 · 成功率 '+(Math.round(loaded.entry.lastSummary.successRate*1000)/10)+'% · '+loaded.entry.lastSummary.strategyLabel
+ }
+ return {appSpec,detail}
+}
 function inspectObject(objectId){
  if(edit)return
  const view=objectViews.get(objectId)
  if(!view)return
  closePanel()
- const {spec,roomId,g}=view
+ const {spec,item,roomId,g}=view
  const model=index.rooms.get(roomId)
  if(!model)return
  selected=null;selectedObject=objectId;focus=roomId
  const catLabel=CATEGORY_LABEL[spec.category]??spec.category
  const desc=spec.description||'可复用的模块化'+catLabel+'，支持随房间一起自由布置。'
+ const bindingInfo=objectBindingSummary(objectId,resolveObjectBinding(item))
+ const bindingCard=bindingInfo
+  ?'<div class="state binding-card"><strong>'+htmlText(bindingInfo.appSpec.label)+'</strong><small>'+htmlText(bindingInfo.detail)+'</small></div>'
+  :''
+ const openAppBtn=bindingInfo
+  ?'<button class="cta" data-action="open-app:'+htmlText(objectId)+'">'+htmlText(bindingInfo.appSpec.cta)+'</button>'
+  :''
  const removeBtn=isCatalogAsset(spec.kind)?'<button class="cta danger" data-action="remove-object:'+htmlText(objectId)+'">移除物件</button>':''
- $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p><div class="inspector-actions"><button class="cta" data-action="room:'+roomId+'">查看房间</button>'+removeBtn+'</div>'
+ $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p>'+bindingCard+'<div class="inspector-actions">'+openAppBtn+'<button class="cta'+(openAppBtn?' ghost':'')+'" data-action="room:'+roomId+'">查看房间</button>'+removeBtn+'</div>'
  $('#inspector').hidden=false
  g.updateWorldMatrix(true,false)
  const pos=g.getWorldPosition(V())
@@ -1206,11 +1252,45 @@ function inspect(id,isBot){
  goal.x+=offset*cos(aGoal);goal.z-=offset*sin(aGoal)
  if(mobile())goal.y-=Math.min(2.45,103/(scale*targetZoom))
 }
-const refreshInbox=bindInbox($('#idea-form'),$('#idea-list'),$('#idea-message'))
+const refreshInbox=bindInbox($('#idea-form'),$('#idea-list'),$('#idea-message'),getAppStorage)
+const notesView=bindObjectNotesView({
+ title:$('#object-notes-title'),
+ form:$('#object-notes-form'),
+ input:$('#object-notes-input'),
+ submit:$('#object-notes-submit'),
+ message:$('#object-notes-message'),
+ list:$('#object-notes-list')
+},objectNotesStore)
+const experimentView=bindExperimentView({
+ title:$('#object-experiment-title'),
+ canvas:$('#maze-canvas'),
+ form:$('#experiment-form'),
+ goalReward:$('#exp-goal-reward'),
+ stepPenalty:$('#exp-step-penalty'),
+ exploreRate:$('#exp-explore-rate'),
+ goalRewardValue:$('#exp-goal-value'),
+ stepPenaltyValue:$('#exp-step-value'),
+ exploreRateValue:$('#exp-explore-value'),
+ strategy:$('#exp-strategy'),
+ steps:$('#exp-steps'),
+ successRate:$('#exp-success'),
+ totalReward:$('#exp-reward'),
+ runs:$('#exp-runs'),
+ message:$('#exp-message'),
+ reset:$('#exp-reset')
+},experimentStore)
 const buildRoomSelect=$('#build-room-select')
+const buildBindingSelect=$('#build-binding-select')
 const buildAssetList=$('#build-asset-list')
 const buildMessage=$('#build-message')
 if(buildRoomSelect)buildRoomSelect.addEventListener('change',()=>{lastBuildRoomId=buildRoomSelect.value})
+const DIALOG_SECTION_IDS=['popup','inbox','build-panel','object-notes','object-experiment']
+function showDialogSection(activeId){
+ for(const id of DIALOG_SECTION_IDS){
+  const el=$('#'+id)
+  if(el)el.hidden=id!==activeId
+ }
+}
 function refreshBuildPanel(){
  const movable=studio.rooms.filter(r=>r.id!==hubId)
  buildRoomSelect.innerHTML=movable.map(r=>'<option value="'+htmlText(r.id)+'">'+htmlText(roomName(r))+'</option>').join('')
@@ -1218,6 +1298,7 @@ function refreshBuildPanel(){
   ??[...movable].reverse().find(r=>!BUILT_IN_ROOM_IDS.has(r.id))
   ??movable[0]
  if(preferred){buildRoomSelect.value=preferred.id;lastBuildRoomId=preferred.id}
+ if(buildBindingSelect)buildBindingSelect.value='default'
  buildMessage.textContent=''
  buildAssetList.innerHTML=listAssets().map(spec=>
   '<button type="button" data-action="place-asset:'+htmlText(spec.kind)+'">'+htmlText(spec.label)+'<small>'+htmlText(MOUNT_LABEL[spec.mount]??'')+' · '+htmlText(CATEGORY_LABEL[spec.category]??'')+'</small></button>'
@@ -1226,14 +1307,30 @@ function refreshBuildPanel(){
 function popup(kind){
  closePanel()
  const isInbox=kind==='inbox',isBuild=kind==='build'
- $('#inbox').hidden=!isInbox
- $('#build-panel').hidden=!isBuild
- $('#popup').hidden=isInbox||isBuild
+ showDialogSection(isInbox?'inbox':isBuild?'build-panel':'popup')
  if(isInbox)refreshInbox()
  else if(isBuild)refreshBuildPanel()
  else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
  dialog.showModal()
  if(isInbox)$('#idea-form').elements.idea.focus()
+}
+function openObjectApp(objectId){
+ const view=objectViews.get(objectId)
+ if(!view)return
+ const binding=resolveObjectBinding(view.item)
+ const appSpec=binding?getBindingApp(binding.app):null
+ if(!appSpec)return
+ if(appSpec.app==='inbox'){popup('inbox');return}
+ closePanel()
+ if(appSpec.app==='notes'){
+  showDialogSection('object-notes')
+  dialog.showModal()
+  notesView.open(objectId,view.spec.label+' · '+appSpec.label)
+ }else if(appSpec.app==='experiment'){
+  showDialogSection('object-experiment')
+  dialog.showModal()
+  experimentView.open(objectId,view.spec.label+' · '+appSpec.label,night)
+ }
 }
 function zoomBy(k){targetZoom=clamp(targetZoom*k,.42,5)}
 document.addEventListener('click',e=>{
@@ -1241,6 +1338,7 @@ document.addEventListener('click',e=>{
  if(!cmd)return
  if(cmd.startsWith('bot:'))inspect(cmd.slice(4),true)
  if(cmd.startsWith('object:'))inspectObject(cmd.slice(7))
+ if(cmd.startsWith('open-app:')){openObjectApp(cmd.slice(9));return}
  if(cmd.startsWith('room:'))inspect(cmd.slice(5),false)
  if(cmd.startsWith('remove-room:')){
   if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);return}
@@ -1266,15 +1364,22 @@ document.addEventListener('click',e=>{
   if(meeting||!settled){buildMessage.textContent=BUILD_BUSY_NOTICE;return}
   const kind=cmd.slice(12)
   const roomId=buildRoomSelect.value
-  const res=buildSession.addObject({roomId,kind})
+  const addSpec={roomId,kind}
+  const bindingChoice=buildBindingSelect?.value??'default'
+  if(bindingChoice==='none')addSpec.binding=null
+  else if(bindingChoice==='inbox'||bindingChoice==='notes'||bindingChoice==='experiment')addSpec.binding={app:bindingChoice}
+  const res=buildSession.addObject(addSpec)
   if(!res.ok){buildMessage.textContent=res.message;return}
   lastBuildRoomId=roomId
   dialog.close()
   syncWorldViews(res.world)
   const targetRoom=index.rooms.get(roomId)
   const assetSpec=objectViews.get(res.object.id)?.spec
+  const resolvedBinding=resolveObjectBinding(res.object)
+  const boundApp=resolvedBinding?getBindingApp(resolvedBinding.app):null
+  const boundSuffix=boundApp?' · 已绑定「'+boundApp.label+'」':''
   if(persistBuildChange({roomsChanged:false})){
-   banner('已向「'+roomName(targetRoom)+'」放置「'+(assetSpec?.label??kind)+'」',2800)
+   banner('已向「'+roomName(targetRoom)+'」放置「'+(assetSpec?.label??kind)+'」'+boundSuffix,2800)
   }
   return
  }

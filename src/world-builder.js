@@ -64,7 +64,8 @@ const OPTIONAL_OBJECT_KEYS = [
   'screen',
   'art',
   'color',
-  'accent'
+  'accent',
+  'binding'
 ]
 
 function isPlainObject(value) {
