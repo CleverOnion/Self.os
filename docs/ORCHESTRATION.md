@@ -118,15 +118,16 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - **更新时间**：2026-12-30
 - **交出方 Planner**：Antigravity · Gemini Neon（高推理）
-- **预期接手方**：当前值班 Planner（继续派发 WG-03）或额度重置后的 Codex · GPT-6.3-Astra
-- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-gen`（已关联远端 `https://github.com/CleverOnion/Self.os`）
-- **当前最新功能提交**：`1d95b34`（`feat: WG-02 按世界数据动态生成房间、工坊陈设与动态连桥`，其后紧跟本轮文档提交）
+- **预期接手方**：当前值班 Planner 或额度重置后的 Codex · GPT-6.3-Astra
+- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-gen`（已关联公开仓库 `https://github.com/CleverOnion/Self.os`，`main` 与 `phase1/world-gen` 均已推送）
+- **当前最新功能提交**：`d749e64`（`feat: WG-03 接入自由拖拽防碰撞与多房间无碰撞布局存档`，其后紧跟本轮收尾文档提交）
 - **本次规划与编排已完成事项**：
-  1. 经用户授权创建公开仓库 `https://github.com/CleverOnion/Self.os` 并关联 `origin`，推送 `main` 与 `phase1/world-gen`。
-  2. 在 `phase1/world-gen` 通过 Orca Run `run_c2b5978ba6bd` 完成 **WG-01**（`cdc2969`）与 **WG-02**（`1d95b34`）全闭环：
-     - WG-02 Developer（`gemini-helium`）交付后，独立 Reviewer（`gemini-4-neon --effort medium`）检出 R1-1~R1-4，经 `orca orchestration send` 发回原 Developer 修复，按方案 A 由 Planner 逐行复审并复跑 `npm.cmd run check`（69/69 通过并构建）；
-     - Orca 内置隔离浏览器（profile `wg02-verify`）完成默认 4 岛零回归 + 第 5 座自定义木工坊白昼/夜晚截屏、详情面板、真实拖拽 `x=0` 移动（`600 -> 780`）与复位（`600`）、省略字段兜底及 `localStorage` 零污染实测，控制台零异常。
-  3. 已在 [2026-12-30-p1-3-world-gen.md](superpowers/plans/2026-12-30-p1-3-world-gen.md) 补全 **WG-03 任务书**，并同步更新 [STATUS.md](STATUS.md) 与 [ROADMAP.md](ROADMAP.md)。
-- **尚未解决 / 待推进事项**：
-  - 在 `phase1/world-gen` 派发 Developer（`antigravity` / `gemini-helium`）执行 **WG-03**（自由布置防碰撞约束与多房间布局存档兼容），交付后按方案 A 独立审查并完成隔离浏览器实测；完成后即可将 P1.3 整体合入 `main` 并推送。
-- **下一步建议**：在 `F:\code\new\Self.os` 确认工作树干净与 `orca orchestration worker-list` 无活跃写入者，直接派发 **WG-03**。
+  1. 将 P1.2 `phase1/world-save` fast-forward 合入 `main`，经用户授权创建并关联公开仓库 `https://github.com/CleverOnion/Self.os`，推送 `main` 与 `phase1/world-gen`。
+  2. 在 `phase1/world-gen` 通过 Orca Run `run_c2b5978ba6bd` 连续跑通 **P1.3 全部三项任务（WG-01 + WG-02 + WG-03）全闭环**：
+     - **WG-01（`cdc2969`）**：扩展 `src/world.js` 与新增 `src/world-geometry.js`，独立 Reviewer `APPROVED`，62/62 通过。
+     - **WG-02（`1d95b34`）**：新增 `src/room-builder.js` 与 `roomFabricFor`，改造 `src/entry.js` 动态生成房间与连桥；R1 检出 R1-1~R1-4 全部修复通过复审，69/69 通过，隔离浏览器完成默认 4 岛回归 + 第 5 座木工坊昼夜/拖拽/零污染实测。
+     - **WG-03（`d749e64`）**：升级 `src/layout-snapshot.js` 为无碰撞多房间快照，改造 `src/entry.js` 自由拖拽防碰撞与碰撞提示；独立 Reviewer `APPROVED`，73/73 通过并构建，隔离浏览器完成跨象限拖拽保存、圆岛碰撞阻挡、碰撞存档保护态与旧布局迁移 4 组实测，控制台零异常。
+- **尚未解决 / 待用户拍板事项**：
+  - `phase1/world-gen`（P1.3 全里程碑）已验收完成，待用户确认是否 fast-forward 合入 `main` 并推送 `origin/main`。
+  - 下一项可选方向：P1.4（模块化家具与设备复用）、P1.5（画布内建造/撤销）、或优先做一个轻量产品体验项「研究室 3D 可点击收件箱物件」。
+- **下一步建议**：与用户确认将 `phase1/world-gen` 合入 `main` 并推送远端后，再按用户选择的下一里程碑切分支、起草任务书并通过 Orca 派发。

@@ -16,7 +16,7 @@
 |---|---|
 | P1.1 · 已合入 main | 房间、工位、成员、工作桌、白板与桥梁通过稳定 ID 关联，沿用旧布局 |
 | P1.2 · 已合入 main | [WS-01 内存快照](superpowers/plans/2026-12-30-layout-snapshot.md)（`086bcd2`）与 [WS-02 浏览器存档与迁移](superpowers/plans/2026-12-30-world-save.md)（`6905151`）已验收并 fast-forward 合入 `main` |
-| P1.3 · 进行中 | [数据驱动生成房间、碰撞检测与动态连桥](superpowers/plans/2026-12-30-p1-3-world-gen.md)（WG-01 `cdc2969` 与 WG-02 `1d95b34` 已验收，WG-03 待派发） |
+| P1.3 · 已验收待合入 | [数据驱动生成房间、碰撞检测与动态连桥](superpowers/plans/2026-12-30-p1-3-world-gen.md)（WG-01 `cdc2969` + WG-02 `1d95b34` + WG-03 `d749e64` 全部通过审查与隔离浏览器实测，保留在 `phase1/world-gen` 待合入 `main`） |
 | P1.4 | 复用家具和设备（模块化资产） |
 | P1.5–P1.6 | 在画布上建造和撤销，为物品绑定真实功能 |
 | P1.7–P1.8 | 成员能寻路和执行动作，验证世界操作接口、性能和完整建造流程 |
