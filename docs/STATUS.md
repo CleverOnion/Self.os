@@ -1,18 +1,18 @@
 # Self.os 当前状态
 
-更新于 2026-12-30。`main` 已 fast-forward 合入 P1.1 + P1.2 全部成果（功能提交 `6905151`，文档基线见 `git log -1 --oneline`）。本页由当前值班 Planner 维护。
+更新于 2026-12-30。`main` 已合入 P1.1 + P1.2（功能提交 `6905151`），当前 P1.3 开发分支 `phase1/world-gen` 已验收 **WG-01**（`cdc2969`）。精确版本看 `git log -1 --oneline`。本页由当前值班 Planner 维护。
 
-## 当前状态 · P1.2 已合入 main，已立项 P1.3（待派发 WG-01）
+## 当前状态 · P1.3 进行中：WG-01 已验收，待派发 WG-02
 
-- **P1.2 布局快照与浏览器存档（WS-01 + WS-02）已复跑 `npm.cmd run check`（53/53 通过并构建成功）并 fast-forward 合入 `main`**。
-- **P1.3（数据驱动生成房间、碰撞检测与动态连桥）已立项拆分**，总计划与首个任务书 [WG-01](superpowers/plans/2026-12-30-p1-3-world-gen.md) 已就绪，准备在功能分支 `phase1/world-gen` 通过 Orca 派发 Developer 执行（不启动 Ralph）。
+- **P1.3 / WG-01（房间占地几何、碰撞检测与动态房间数据模型，`cdc2969`）已通过 Orca 编排全流程验收**：Developer（Gemini Helium）按 TDD 交付，独立 Reviewer（Gemini Neon, medium）对抗审查 `APPROVED`（零阻塞项），全量 62/62 测试与构建通过。
+- **P1.3 / WG-02（3D 场景按世界数据动态生成房间与连桥）任务书已就绪**，详见 [P1.3 实施计划](superpowers/plans/2026-12-30-p1-3-world-gen.md)，待用户确认后在 `phase1/world-gen` 派发 Developer 执行（不启动 Ralph）。
 
-**Orca 多模型研发编排体系已落地并完成首轮全闭环实战**（详见 [研发编排手册](ORCHESTRATION.md) 与 D09）。Codex 额度重置后可直接读取 [ORCHESTRATION.md](ORCHESTRATION.md) 底部交接快照反向接手。
+**Orca 多模型研发编排体系已落地并完成多轮闭环实战**（详见 [研发编排手册](ORCHESTRATION.md) 与 D09）。Codex 额度重置后可直接读取 [ORCHESTRATION.md](ORCHESTRATION.md) 底部交接快照反向接手。
 
 | 项目 | 接手信息 |
 |---|---|
 | 开发目录 | `F:\code\new\Self.os`，本地 Git，未配置远程 |
-| 分支 | `main` 已包含 VIS-01、P1.1、P1.2 与 Orca 编排体系；即将切出 `phase1/world-gen` 执行 P1.3（WG-01 -> WG-02 -> WG-03）。启动前核实实际分支和干净状态 |
+| 分支 | `phase1/world-gen` 为 P1.3 当前活跃开发分支（已合入 WG-01 `cdc2969`）；`main` 包含 VIS-01、P1.1、P1.2 与 Orca 编排体系。启动前核实实际分支和干净状态 |
 | 协调者 | Orca 编排中心（Planner 首选 Codex，备用 Gemini Neon，当前交接快照见 [ORCHESTRATION.md](ORCHESTRATION.md)） |
 | 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，桌面/竖屏布局按稳定 ID 持久化保存，顶部「想法」可录入、归档与恢复。`npm.cmd run check` 测试并构建 |
 | 工具 | 本机 Orca 1.4.327 编排。Developer 默认 Gemini Helium（Antigravity）；Planner 首选 Codex、备用 Gemini Neon；Reviewer 首选 Codex、备用方案 A 为 `gemini-4-neon --effort medium`（小修复由主会话顺手复审）。Superpowers 7.1.0。Ralph 保留为备选 |
@@ -20,6 +20,7 @@
 
 ## 已验收的工作
 
+- P1.3 / [WG-01 · 房间占地几何、碰撞检测与动态房间数据模型](superpowers/plans/2026-12-30-p1-3-world-gen.md)（`cdc2969`）通过 Orca 编排验收：支持额外数据房间与可选几何字段，新增 `src/world-geometry.js` 精确 2D OBB/圆岛碰撞、布局校验、防碰撞贴边滑动求解与动态连桥选边，62/62 测试与构建通过，独立 Reviewer `APPROVED`。
 - P1.2 已合入 `main`（`phase1/world-save` fast-forward 合入 `main`）：包含 [WS-01 · 内存快照](superpowers/plans/2026-12-30-layout-snapshot.md)（`086bcd2`）与 [WS-02 · 浏览器布局存档与旧布局迁移](superpowers/plans/2026-12-30-world-save.md)（`6905151`）。WS-02 通过 Orca 编排全流程验收：Developer（Gemini Helium）按 TDD 交付，独立 Reviewer（Gemini Neon）首轮发现 R1-1/R1-2/R1-3 经修复后 R2 复审通过，53 项全量测试与构建通过，Orca 内置隔离浏览器 5 组端到端实测通过、控制台零异常。
 - P1.1 的 [Ralph 清单](../scripts/ralph/prd.json) 和 [记录](../scripts/ralph/progress.txt) 只保留已完成的 WM-01 与 WM-02。当前任务从本页领取。
 
