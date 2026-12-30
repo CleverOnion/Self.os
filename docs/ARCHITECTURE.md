@@ -10,7 +10,7 @@
 |---|---|
 | [index.html](../src/index.html) · [main.css](../src/main.css) | 相机和布置工具栏、角色与房间详情、复用的对话框、收件箱表单、移动端适配 |
 | [entry.js](../src/entry.js) | 正交相机、场景、角色、桥梁、交互、灯光、会议动画。房间配置与角色任务文案写在代码里 |
-| [inbox.js](../src/inbox.js) | `createInbox(storage)` 暴露 `list()` 和 `add(text)`。读取时验证整组数据，写入失败时向上抛错 |
+| [inbox.js](../src/inbox.js) | `createInbox(storage)` 提供 `list(status)`、`add(text)`、`archive(id)` 和 `restore(id)`。列表默认返回待处理记录。读取时验证整组数据，写入失败时向上抛错 |
 | [inbox-view.js](../src/inbox-view.js) | `bindInbox` 绑定表单并返回刷新函数。纯文本显示，成功后清空输入，失败时保留页面内草稿 |
 | [构建脚本](../scripts/build.mjs) | 打包 `src/entry.js` 到 `dist/studio.js`，复制 HTML、CSS 和许可证。启动开发服务器时监听 JS，改静态文件后需重启 |
 | [存储测试](../tests/inbox.test.js) · [视图测试](../tests/inbox-view.test.js) | 内存存储与简化节点验证行为。相机、WebGL、窄屏及真实浏览器存储需要另验 |
@@ -32,7 +32,7 @@
 ]
 ```
 
-当前验证器只接受 `manual` 和 `pending`。归档需要同步修改验证、写入、列表过滤和状态文案，且兼容现有记录。保存失败与数据损坏时不得用空列表覆盖原值。布局键 `self-studio-3d-v2` 和 `self-studio-3d-v2-p` 分别保存两种视口布局。切换域名、端口或浏览器后数据可能不可见。没有服务端副本、并发合并或自动备份。
+来源为 `manual`，状态可为 `pending` 或 `archived`。两种状态共用同一数组。切换状态按 ID 更新原位置，读取列表才按状态过滤。兼容旧版待处理记录。保存失败与数据损坏时不得用空列表覆盖原值。布局键 `self-studio-3d-v2` 和 `self-studio-3d-v2-p` 分别保存两种视口布局。切换域名、端口或浏览器后数据可能不可见。没有服务端副本、并发合并或自动备份。
 
 ## 目标架构 · 六个引擎
 
