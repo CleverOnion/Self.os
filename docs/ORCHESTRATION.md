@@ -118,12 +118,13 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - **更新时间**：2026-12-30
 - **交出方 Planner**：Antigravity · Gemini Neon（高推理）
-- **预期接手方**：当前值班 Planner（用户已授权持续自主推进至 Phase 1 完成）或额度重置后的 Codex · GPT-6.3-Astra
-- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/object-bindings`（`main` 已合入 P1.5 并推送 `origin/main`）
-- **当前最新功能提交**：`aceb081`（P1.5 全部合入 `main` 并推送 `origin/main`）
+- **预期接手方**：当前值班 Planner（持续自主推进至 Phase 1 完成）或 Codex · GPT-6.3-Astra
+- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/agent-navigation`（`main` 已合入 P1.6 并统一署名 `CleverOnion`，推送 `origin/main`）
+- **当前最新功能提交**：`06481af`（P1.6 已合入 `main` 并推送 `origin/main`）
 - **本次规划与编排已完成事项**：
-  1. 完成 **P1.5（画布内建造、编辑与撤销）** 全部两项（BD-01 `6b498b7` + BD-02 `aceb081`），107/107 测试与构建通过、独立审查 R1 修复跨视口自动重排并通过、隔离浏览器 4 组实测通过，已 fast-forward 合入 `main` 并推送 `origin/main`。
-  2. 完成 **P1.6（为物品绑定真实功能）** 立项并编写 [2026-12-30-p1-6-object-bindings.md](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（OB-01 功能绑定协议 + 便签存储 + 确定性 6×6 迷宫策略模拟与实验存储；OB-02 3D 物件交互弹窗与画布接入）。
+  1. 完成 **P1.6（为物品绑定真实功能）** 全部两项（OB-01 `73f4adb` + OB-02 `06481af`），119/119 测试与构建通过、独立审查全过、隔离浏览器完成迷宫调参策略对比截屏与持久化、便签 XSS 防护、收件箱直达与弹窗互斥实测，已 fast-forward 合入 `main` 并推送 `origin/main`。
+  2. 按用户要求将页面标题与工作室名称从「阿屿」统一更新为 **`CleverOnion`**。
+  3. 完成 **P1.7（成员寻路与角色动作）** 立项并编写 [2026-12-30-p1-7-agent-navigation.md](superpowers/plans/2026-12-30-p1-7-agent-navigation.md)（NA-01 跨房间动态路径图与动作状态机；NA-02 3D 场景接入与成员派遣交互）。
 - **尚未解决 / 待推进事项**：
-  - 在 `phase1/object-bindings` 推进 OB-01 -> OB-02 并合入 `main`，随后按路线图推进 P1.7（成员寻路与动作）与 P1.8（世界操作接口与 Phase 1 综合验收）。
-- **下一步建议**：在 `phase1/object-bindings` 通过 Orca 派发 **OB-01** 给 Developer（`gemini-helium`）。
+  - 在 `phase1/agent-navigation` 推进 NA-01 -> NA-02 并合入 `main`，随后推进 Phase 1 最终里程碑 P1.8（世界操作接口、性能检查与综合验收）。
+- **下一步建议**：在 `phase1/agent-navigation` 通过 Orca 派发 **NA-01** 给 Developer（`gemini-helium`）。

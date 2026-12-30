@@ -19,8 +19,9 @@
 | P1.3 · 已合入 main | [数据驱动生成房间、碰撞检测与动态连桥](superpowers/plans/2026-12-30-p1-3-world-gen.md)（WG-01 `cdc2969` + WG-02 `1d95b34` + WG-03 `d749e64` 已验收并 fast-forward 合入 `main`） |
 | P1.4 · 已合入 main | [模块化家具与设备复用](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（MA-01 `7251000` + MA-02 `457c03e` 已验收并 fast-forward 合入 `main`） |
 | P1.5 · 已合入 main | [画布内建造、编辑与撤销](superpowers/plans/2026-12-30-p1-5-canvas-builder.md)（BD-01 `6b498b7` + BD-02 `aceb081` 已验收并 fast-forward 合入 `main`） |
-| P1.6 · 进行中 | [为物品绑定真实功能](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（拆分为 OB-01 / OB-02，启动 OB-01） |
-| P1.7–P1.8 | 成员能寻路和执行动作，验证世界操作接口、性能和完整建造流程 |
+| P1.6 · 已合入 main | [为物品绑定真实功能](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（OB-01 `73f4adb` + OB-02 `06481af` 已验收并 fast-forward 合入 `main`） |
+| P1.7 · 进行中 | [成员寻路与角色动作](superpowers/plans/2026-12-30-p1-7-agent-navigation.md)（拆分为 NA-01 / NA-02，启动 NA-01） |
+| P1.8 | 验证世界操作接口、性能检查与 Phase 1 综合验收 |
 
 ## 从原型到自主运行
 
