@@ -10,8 +10,8 @@
 
 | 任务编号 | 名称 | 核心交付 | 状态 |
 |---|---|---|---|
-| **BD-01** | 世界建造命令引擎、撤销/重做栈与自定义增量存档 | 新增纯逻辑模块 `src/world-builder.js`（空位搜索、建房/删房/摆件/删件受约束命令与撤销/重做栈）与 `src/custom-world-store.js`（独立键 `self.os.world.custom.v1` 增量持久化与损坏保护态）；新增 `tests/world-builder.test.js` 与 `tests/custom-world-store.test.js` | 待派发 |
-| **BD-02** | 画布内建造工具栏、3D 动态增删挂载、撤销/重做与多房间持久化接入 | 扩展 `src/layout-store.js` 支持基于当前世界（含自定义房间）读写布局；在 `src/index.html`、`src/main.css`、`src/entry.js` 接入克制的布置模式建造工具栏、动态 3D/灯光/标签增删与完整清理、撤销/重做与持久化恢复；隔离浏览器全量实测 | 待 BD-01 验收后细化 |
+| **BD-01** | 世界建造命令引擎、撤销/重做栈与自定义增量存档 | 新增纯逻辑模块 `src/world-builder.js`（空位搜索、建房/删房/摆件/删件受约束命令与撤销/重做栈）与 `src/custom-world-store.js`（独立键 `self.os.world.custom.v1` 增量持久化与损坏保护态）；新增 `tests/world-builder.test.js` 与 `tests/custom-world-store.test.js` | 已验收（`6b498b7`） |
+| **BD-02** | 画布内建造工具栏、3D 动态增删挂载、撤销/重做与多房间持久化接入 | 扩展 `src/layout-store.js` 与 `src/custom-world-store.js` 兼容自由布局与多房间保存恢复；在 `src/index.html`、`src/main.css`、`src/entry.js` 接入克制的布置模式建造工具栏、动态 3D/灯光/标签增删与完整清理、撤销/重做与持久化恢复；隔离浏览器全量实测 | 待派发 |
 
 ---
 
@@ -92,3 +92,68 @@
 1. `tests/world-builder.test.js`：空位查找、连续建多间房自动避让、删自定义房连带清理连桥与物件、内置 4 岛/会议室/`desk`/`board` 禁止删除、房间内摆件自动避让工位桌与地面物件、满员/越界/重叠拒绝不改状态、撤销与重做全链无损还原（含新操作清空 redo 栈与历史上限裁剪）、输入与输出完全隔离。
 2. `tests/custom-world-store.test.js`：缺失键零写入、增删后保存重载完整往返（含自定义房+目录物件+自动重建连桥）、损坏 JSON / 空串 / `"null"` / `version: 99` / 重叠房间 / 越界物件均进入保护态且 `save` 拒绝覆写、存储访问或写入异常恢复与不碰收件箱/布局键。
 3. `npm.cmd run check` 全部通过并构建成功，`git diff --check` 零问题，仅改动白名单 4 个文件。
+
+### 2026-12-30 · BD-01 审查与验收记录
+
+- **执行记录**：Orca Run `run_c2b5978ba6bd`，基线 `4cbdd6d`，交付提交 `6b498b7`（`phase1/canvas-builder`）。
+- [x] **Developer TDD 交付（Antigravity · Gemini Helium）**：新增 `src/world-builder.js`、`tests/world-builder.test.js`、`src/custom-world-store.js`、`tests/custom-world-store.test.js`，102/102 测试与构建通过。
+- [x] **独立 Reviewer 对抗审查（Antigravity · Gemini Neon, medium，只读）**：结论 **`APPROVED`**，零阻塞项；提示 `custom-world-store.js` `save()` 在内置房间移走腾出空位新建自定义房时的校验耦合（已纳入 BD-02 一并解除）。
+
+---
+
+## BD-02 任务书 · 画布内建造工具栏、3D 动态增删挂载、撤销/重做与多房间持久化接入
+
+**任务定位**　把 BD-01 的纯逻辑建造引擎与增量存档完整接入 3D 画布，实现真实可用的「新建工坊」「放置/移除模块化物件」「撤销/重做」与刷新持久化恢复，同时兼容内置房间自由移动后腾位建房的布局保存，保持 4 岛、旧布局与收件箱 100% 零回归。
+
+### 1. 开工前核对
+
+- 工作目录：`F:\code\new\Self.os`，分支：`phase1/canvas-builder`，基线为包含本任务书的最新提交（紧跟 `6b498b7`）。
+- 先跑 `npm.cmd run check` 确认 102/102 通过；保留 `.agents/skills/`；不切分支、不合并 `main`、不提交 `git commit`、不启动 Ralph。
+
+### 2. 允许写入的文件白名单
+
+| 文件 | 职责 |
+|---|---|
+| 修改 `src/custom-world-store.js` | 解除 `save(world)` 对 `createWorld()` 默认坐标的硬耦合（改为校验当前真实 `world` 无碰撞后序列化增量）；`mergeCustomWorld` 支持 `{ validateLayout = true }` 以便先合并结构再叠加视口布局 |
+| 修改 `tests/custom-world-store.test.js` | 补充“移走内置研究室后在其原默认位新建自定义工坊，保存与合并均成功”测试 |
+| 修改 `src/layout-store.js` | 保持默认 4 岛全部行为与测试 100% 兼容；支持可选 `baseWorld` 参数（或 `getBaseWorld`）在存在自定义房间时保存/恢复多房间坐标，且兼容已有 4 岛旧快照与新自定义房间并存（已保存房间按 ID 恢复，未出现在旧 4 岛快照中的新建房间保留其当前坐标不报损坏） |
+| 修改 `tests/layout-store.test.js` | 保留既有全部测试不变，补充含自定义房间的保存重载、以及已有 4 岛新键叠加新增自定义房间时不误判损坏的测试 |
+| 修改 `src/index.html` | 在布置模式操作区增加克制的建造控件（`+ 新建工坊`、`+ 放置物件`、`撤销`、`重做`）与轻量放置物件对话框/选择区（不增加杂乱常驻悬浮层） |
+| 修改 `src/main.css` | 样式适配桌面与 390×844 竖屏及日/夜主题，置灰 `disabled` 状态的撤销/重做按钮，保持现有奶白微缩克制风格 |
+| 修改 `src/entry.js` | 接入 `createBuildSession` 与 `createCustomWorldStore`：实现 `unmountRoom`、`syncWorldViews(nextWorld)`（3D 节点、几何体/材质 dispose、点光源、DOM 标签、连桥、详情面板干净增量同步与零泄漏）；接入新建工坊、放置物件（选目标房间 + 8 类资产一键放置）、移除自定义房间/目录物件、撤销/重做与自动持久化（预览模式 `previewMode` 仍保持零 `localStorage` 写入） |
+
+**禁止修改**：`src/world.js`、`src/world-geometry.js`、`src/room-builder.js`、`src/studio-finish.js`、`src/asset-catalog.js`、`src/asset-renderer.js`、`src/world-builder.js`、`src/layout-snapshot.js`、收件箱模块、脚本、依赖或 `docs/` 文档。
+
+### 3. 核心设计规范
+
+1. **多房间布局 + 自定义世界协同持久化（彻底消除假冲突）**：
+   - `src/custom-world-store.js`：`save(world)` 校验 `indexWorld(world)`、`validateWorldLayout(world)` 及各房间 `validateRoomObjects`，校验通过再提取 `{ version: 1, rooms, objects }` 写入 `self.os.world.custom.v1`；`mergeCustomWorld(baseWorld, payload, { validateLayout = true } = {})` 在 `validateLayout: false` 时仍校验 `indexWorld` 与 `validateRoomObjects`（允许先合入结构再由布局层恢复坐标并统一 `validateWorldLayout`）。
+   - `src/layout-store.js`：`load(mode, baseWorld)` 可选接收包含自定义房间的 `baseWorld`（省略时默认 `createWorld()`，100% 兼容原有 16+ 项测试）。当新键 `self.os.layout.v1.*` 是合法 v1 快照且只包含部分房间（例如升级前保存的 4 岛快照，而用户刚新建了第 5 间自定义房）：只要快照中每个 ID 都属于当前世界非会议室房间、覆盖全部内置 4 岛且应用后整图通过 `validateWorldLayout`，则按 ID 恢复已存坐标、新房保留自身坐标，绝不误判损坏；反之若出现未知 ID、重复 ID、越界或最终整图碰撞，仍严格进入保护态不覆写！
+   - 启动加载顺序（非 `previewMode`）：先 `customWorldStore.load(createWorld(), { validateLayout: false })` 读取自定义房间/物件 -> 再 `layoutStore.load(mode, loadedWorld)` 恢复对应视口坐标并整体验证无碰撞（若自定义世界本身在合并布局后仍冲突或自定义存档损坏，进入自定义世界保护态提示用户且不覆写 `self.os.world.custom.v1`）。
+2. **克制的画布建造 UI（`src/index.html`、`src/main.css`）**：
+   - 自由漫游模式下界面**保持与之前 100% 一致**，不新增常驻按钮；
+   - 进入「布置空间」后，在底部 `.actions` 或其上方紧贴的紧凑胶囊条 `#buildBar`（`hidden` 默认隐藏，进入布置显示）提供：
+     - `data-action="build-room"`：「+ 工坊」
+     - `data-action="build-object"`：「+ 物件」（打开弹窗 `#build-panel` 在 `<dialog>` 中，选择目标非会议室房间 `<select id="build-room-select">` + 8 类目录资产按钮列表，点击即调用 `buildSession.addObject` 放置并关闭弹窗聚焦提示！）
+     - `data-action="undo-build"`（`#undoBuild`）：「撤销」（`disabled` 绑定 `!canUndo`）
+     - `data-action="redo-build"`（`#redoBuild`）：「重做」（`disabled` 绑定 `!canRedo`）
+   - 在自定义房间详情面板与目录物件详情面板中，分别增加危险/次级按钮 `data-action="remove-room:<id>"`（「移除工坊」）与 `data-action="remove-object:<id>"`（「移除物件」）；**内置 4 岛、会议室、工位桌与会议白板绝不显示移除按钮**！
+   - 390×844 竖屏下 `#buildBar` 与 `.actions` 自动换行/紧凑排版，不溢出屏幕、不遮挡画布核心区域。
+3. **3D 场景增量同步与防泄漏（`src/entry.js`）**：
+   - 封装 `unmountRoom(id)`：从 `scene` 移除房间 Group、`dispose` 合并几何体、从 `glows` 移除归属该房间的点光源、从 DOM 移除该房间的 `.badge` 标签、清理 `roomViews`/`roomLights`/`rooms` 及归属该房间的 `objectViews`。
+   - 封装 `syncWorldViews(nextWorld)`：以 `nextWorld` 更新 `studio` 与 `index`，自动 `unmountRoom` 已移除的自定义房间、`mountRoom` 新建房间、对齐既有房间坐标与目录物件层（移除已删物件并挂载新增物件）、调用 `rebuild()` 与 `applyLighting()`，同步更新 `#undoBuild`/`#redoBuild` 按钮 `disabled` 状态。
+   - 每次建造/拆除/撤销/重做成功后：
+     - 非 `previewMode` 下自动保存 `customWorldStore.save(studio)`（若自定义存档处于保护态则提示且不覆写），同时在自定义房间增删后同步更新当前视口内存快照并调用 `persist({ force: true })`（若布局存储未处于保护态）；
+     - 若开会中或成员未归位，阻止建造/拆除/撤销并提示“请先让成员回到工位，再建造或编辑空间”。
+
+### 4. 测试与验收标准
+
+1. **单元测试（TDD 先失败再实现）**：
+   - `tests/custom-world-store.test.js` 新增“移走内置研究室并在原默认位建新工坊后保存重载”通过；
+   - `tests/layout-store.test.js` 新增“含自定义房间的保存重载”与“旧 4 岛新键叠加新增自定义房无损加载”通过；
+   - `npm.cmd run check` 全部通过并构建成功。
+2. **隔离浏览器端到端实测（由 Planner 在验收阶段执行）**：
+   - 进入布置空间 -> 点击「+ 工坊」新建自定义工坊（验证画布增至 6 标签、木桥自动连接、不与 4 岛重叠）-> 点击「+ 物件」向新工坊放置「实验终端」与「便签板」-> 刷新页面确认新工坊与 2 件物件全部持久化恢复！
+   - 点击「撤销」验证物件与工坊依次消失且标签与场景干净无残留 -> 点击「重做」验证重新出现 -> 打开新工坊详情点击「移除工坊」验证连同物件一起移除且刷新后保持移除；
+   - 在隔离存储写入损坏 `self.os.world.custom.v1` 验证进入保护态绝不覆写原值；
+   - 验证默认 4 岛、390×844 竖屏、昼夜切换、召集开会与收件箱全部零回归、控制台零异常。
