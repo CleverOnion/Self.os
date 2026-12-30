@@ -10,8 +10,8 @@
 
 | 任务编号 | 名称 | 核心交付 | 状态 |
 |---|---|---|---|
-| **OB-01** | 物件功能绑定协议、独立便签存储与确定性迷宫实验模拟引擎 | 扩展 `src/asset-catalog.js` 支持可选 `binding: { app }` 校验；新增纯逻辑模块 `src/object-bindings.js`（功能注册表、按 `objectId` 持久化的便签存储与损坏保护态、确定性 6×6 迷宫奖励调参模拟器与实验配置存储）；新增 `tests/object-bindings.test.js` 并补充 `tests/asset-catalog.test.js` | 待派发 |
-| **OB-02** | 3D 物件功能面板、互动弹窗（收件箱 / 便签板 / 迷宫实验台）与建造绑定接入 | 在 `src/index.html`、`src/main.css`、`src/entry.js` 接入物件绑定状态卡片、一键启动真实收件箱 / 物件便签弹窗 / Canvas 迷宫策略实验台弹窗，在「+ 物件」放置对话框支持选择功能绑定；隔离浏览器全量实测 | 待 OB-01 验收后细化 |
+| **OB-01** | 物件功能绑定协议、独立便签存储与确定性迷宫实验模拟引擎 | 扩展 `src/asset-catalog.js` 支持可选 `binding: { app }` 校验；新增纯逻辑模块 `src/object-bindings.js`（功能注册表、按 `objectId` 持久化的便签存储与损坏保护态、确定性 6×6 迷宫奖励调参模拟器与实验配置存储）；新增 `tests/object-bindings.test.js` 并补充 `tests/asset-catalog.test.js` | 已验收（`73f4adb`） |
+| **OB-02** | 3D 物件功能面板、互动弹窗（收件箱 / 便签板 / 迷宫实验台）与建造绑定接入 | 新增 `src/object-app-view.js` 与 `tests/object-app-view.test.js`；在 `src/index.html`、`src/main.css`、`src/entry.js` 接入物件绑定状态卡片、一键启动真实收件箱 / 物件便签弹窗 / Canvas 迷宫策略实验台弹窗，并在「+ 物件」放置对话框支持选择功能绑定；隔离浏览器全量实测 | 待派发 |
 
 ---
 
@@ -78,3 +78,68 @@
 1. `tests/asset-catalog.test.js`：验证 `binding` 合法/显式 `null`/未知 app/多余字段/原型键校验及不可变性。
 2. `tests/object-bindings.test.js`：验证 `BINDING_APPS` 冻结与原型键防护、默认绑定推导、便签按 `objectId` 隔离增删与损坏保护态、迷宫模拟确定性以及调整 `stepPenalty`/`goalReward`/`exploreRate` 产生不同路径/成功率、实验存储持久化与损坏保护态、绝不触碰收件箱/布局键。
 3. `npm.cmd run check` 全部通过并构建成功，`git diff --check` 零问题，仅改动白名单 4 个文件。
+
+### 2026-12-30 · OB-01 审查与验收记录
+
+- **执行记录**：Orca Run `run_c2b5978ba6bd`，基线 `78b612e`，交付提交 `73f4adb`（`phase1/object-bindings`）。
+- [x] **Developer TDD 交付（Antigravity · Gemini Helium）**：扩展 `src/asset-catalog.js` `binding` 校验，新增零 DOM/Three.js 依赖的 `src/object-bindings.js` 与 `tests/object-bindings.test.js`，114/114 测试与构建通过。
+- [x] **独立 Reviewer 对抗审查（Antigravity · Gemini Neon, medium，只读）**：结论 **`APPROVED`**，零阻塞项，完成原型污染对抗与 294 组迷宫参数扫描，确认确定性、隔离存储与损坏保护态全部达标。
+
+---
+
+## OB-02 任务书 · 3D 物件功能面板、互动弹窗与建造绑定接入
+
+**任务定位**　把 OB-01 的真实功能（想法收件箱、物件专属便签板、可调参 6×6 迷宫策略实验台）接入 3D 工作室画布详情面板与弹窗交互，让用户点击任意绑定物件即可操作真实功能并持久化保存。
+
+### 1. 开工前核对
+
+- 工作目录：`F:\code\new\Self.os`，分支：`phase1/object-bindings`，基线为包含本任务书的最新提交（紧跟 `73f4adb`）。
+- 先跑 `npm.cmd run check` 确认 114/114 通过；保留 `.agents/skills/`；不切分支、不合并 `main`、不提交 `git commit`、不启动 Ralph。
+
+### 2. 允许写入的文件白名单
+
+| 文件 | 职责 |
+|---|---|
+| 新增 `src/object-app-view.js` | 物件便签弹窗与 6×6 迷宫实验台弹窗的 DOM 控制器与 Canvas 绘图（可注入假 DOM 单元测试，防 XSS 纯文本渲染） |
+| 新增 `tests/object-app-view.test.js` | 用轻量假 DOM 覆盖便签弹窗增删/空白拒绝/保护态，以及实验台弹窗调参运行/Canvas 绘制/重置/写入失败降级展示 |
+| 修改 `src/index.html` | 在 `<dialog>` 内新增 `#object-notes`、`#object-experiment` 两个 `<section hidden>`；在 `#build-panel` 新增 `<select id="build-binding-select">` |
+| 修改 `src/main.css` | 适配便签弹窗、迷宫实验台 Canvas 与参数控件在桌面/390×844 竖屏及日夜主题下的克制排版 |
+| 修改 `src/entry.js` | 在物件详情面板展示真实绑定状态卡片与启动按钮；接入 `open-app:<objectId>` 打开收件箱 / 便签板 / 实验台弹窗；在「+ 物件」对话框传递所选功能绑定；保持 4 岛、旧布局、自定义世界与收件箱零回归 |
+
+**禁止修改**：`src/world.js`、`src/world-geometry.js`、`src/room-builder.js`、`src/studio-finish.js`、`src/asset-catalog.js`、`src/asset-renderer.js`、`src/object-bindings.js`、`src/world-builder.js`、`src/custom-world-store.js`、`src/layout-snapshot.js`、`src/layout-store.js`、`src/inbox.js`、`src/inbox-view.js`、脚本、依赖或 `docs/` 文档。
+
+### 3. 核心设计规范
+
+1. **`src/object-app-view.js`（参考 `src/inbox-view.js` 零全局依赖风格）**：
+   - 导出 `drawMazeCanvas(canvas, result, night = false)`：在 `240×240` Canvas 上绘制 6×6 网格、墙格、陷阱格（橙红色标记）、起点/终点标记、以及 `result.path` 策略折线；Canvas 无 `getContext` 时安全跳过不抛错。
+   - 导出 `bindObjectNotesView(els, store)`：返回 `{ open(objectId, title) }`：
+     - 展示标题、当前物件的便签列表（`textContent` 纯文本渲染绝不用 `innerHTML` 拼用户文本防 XSS）、每条带「删除」按钮；
+     - 提交表单调用 `store.add(objectId, value)`，成功清空草稿并刷新列表，失败保留草稿并在 `#object-notes-message` 显示中文错误提示（保护态下禁用提交并显示保护提示）。
+   - 导出 `bindExperimentView(els, store)`：返回 `{ open(objectId, title, night), redraw(night) }`：
+     - 加载 `store.get(objectId)` 同步 3 个参数控件（`goalReward`、`stepPenalty`、`exploreRate`）及数值读数，运行并渲染初始/最近一次迷宫轨迹与统计（策略名、步数、成功率、总奖励、累计运行次数）；
+     - 表单提交（或「运行实验」按钮）调用 `store.run(objectId, params)`，实时重绘 Canvas 与统计（即使写入失败或处于保护态也展示本次模拟结果并提示未保存）；「重置默认」调用 `store.reset(objectId)` 恢复默认参数并重绘。
+2. **`src/entry.js` 物件功能接入**：
+   - 实例化 `objectNotesStore = createObjectNotesStore(() => window.localStorage)` 与 `experimentStore = createExperimentStore(() => window.localStorage)`（若 `previewMode === true`，改用只读内存存储避免触碰 `localStorage`！）。
+   - 在 `inspectObject(objectId)` 中调用 `resolveObjectBinding(view.item)`：
+     - 若存在有效绑定 `binding`（`appSpec = getBindingApp(binding.app)`）：
+       - 渲染功能状态摘要卡片（`inbox` 读取 `listIdeas` 显示待处理条数；`notes` 读取 `objectNotesStore.summary(objectId)` 显示便签条数；`experiment` 读取 `experimentStore.get(objectId)` 显示运行次数与最近成功率）；
+       - 展示主按钮 `<button class="cta" data-action="open-app:<objectId>">${appSpec.cta}</button>`。
+   - 在点击事件处理 `open-app:<objectId>`：
+     - `inbox` -> `popup('inbox')`；
+     - `notes` -> 打开 `<dialog>` 仅显示 `#object-notes`（隐藏 `#popup` / `#inbox` / `#build-panel` / `#object-experiment`）并调用 `notesView.open(objectId, spec.label)`；
+     - `experiment` -> 打开 `<dialog>` 仅显示 `#object-experiment` 并调用 `experimentView.open(objectId, spec.label, night)`。
+   - 在「+ 物件」对话框 `#build-panel` 中，放置物件时读取 `#build-binding-select`：
+     - `default`：不传 `binding`（使用品类默认绑定）；
+     - `none`：显式传 `binding: null`；
+     - `inbox` / `notes` / `experiment`：传 `binding: { app }`；
+     - 放置成功后如未在开会且房间有效，提示包含绑定的功能名。
+   - 昼夜切换 `changeLight()` 时若实验台弹窗正打开，调用 `experimentView.redraw(night)` 同步配色。
+
+### 4. 测试与验收标准
+
+1. **单元测试**：`tests/object-app-view.test.js` 覆盖便签增删/纯文本防注入/保护态，以及迷宫实验台调参运行/Canvas 绘图/重置/写入失败降级；`npm.cmd run check` 全部通过并重新构建 `dist/studio.js`。
+2. **隔离浏览器端到端实测（由 Planner 在验收阶段执行）**：
+   - 布置模式新建「工坊 1」并放入「实验终端」（默认绑定迷宫实验台）与「便签板」（绑定研究便签 / 想法收件箱）；
+   - 点击「实验终端」详情 -> 验证状态卡片与「启动实验台」按钮 -> 打开实验台，修改 `stepPenalty` 分别为低值（`0.2`）和高值（`3.5`）运行实验 -> 观察策略标签/步数/路径真实变化并截屏 -> 刷新页面重新打开同一终端，确认参数与运行次数完整保留！
+   - 打开「便签板」绑定功能（研究便签录入并刷新验证保留 + 想法收件箱直达录入）；
+   - 验证 390×844 竖屏弹窗、昼夜切换、默认 4 岛与收件箱全部零回归、控制台零异常。
