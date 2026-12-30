@@ -106,3 +106,101 @@ test('invalid legacy positions never partially override the default layout', () 
   applyLayout(index, false, [[-7,-5]])
   assert.deepEqual(legacyLayout(index),original)
 })
+
+function addWorkshopRoom(world, overrides = {}) {
+  const room = {
+    id: 'room-workshop',
+    theme: 'workshop',
+    name: '工坊',
+    x: 0,
+    z: -7.8,
+    yaw: 0,
+    wall: 0xf5d6a7,
+    accent: 0xd9822b,
+    width: 4.4,
+    depth: 3.2,
+    wallSide: 'right',
+    ...overrides
+  }
+  world.rooms.push(room)
+  world.bridges.push({
+    id: 'bridge-workshop',
+    fromId: room.id,
+    toId: 'room-meeting',
+    gate: { x: -1.32, z: 1.576 },
+    approach: { x: -1.32, z: 0.995 }
+  })
+  return room
+}
+
+test('extra workshop room with zero stations and optional geometry validates without affecting legacy layout', () => {
+  const w = createWorld()
+  addWorkshopRoom(w)
+  const before = JSON.stringify(w)
+  const index = indexWorld(w)
+  assert.equal(JSON.stringify(w), before)
+  assert.equal(index.rooms.size, 6)
+  assert.equal(index.bridges.size, 5)
+  assert.equal(index.stations.size, 6)
+  assert.equal(index.agents.size, 6)
+  assert.equal(index.rooms.get('room-workshop').theme, 'workshop')
+
+  applyLayout(index, true)
+  assert.deepEqual(legacyLayout(index), [[-3.53,-7.45],[3.53,-7.45],[-3.53,7.45],[3.53,7.45]])
+  assert.equal(index.rooms.get('room-workshop').x, 0)
+  assert.equal(index.rooms.get('room-workshop').z, -7.8)
+
+  const omitted = createWorld()
+  addWorkshopRoom(omitted, { width: undefined, depth: undefined, wallSide: undefined })
+  delete omitted.rooms.at(-1).width
+  delete omitted.rooms.at(-1).depth
+  delete omitted.rooms.at(-1).wallSide
+  assert.doesNotThrow(() => indexWorld(omitted))
+
+  for (const [width, depth, wallSide, radius] of [
+    [2.4, 2.2, 'left', 1.5],
+    [8, 6, 'right', 4]
+  ]) {
+    const boundary = createWorld()
+    boundary.rooms.find(r => r.theme === 'meeting').radius = radius
+    addWorkshopRoom(boundary, { width, depth, wallSide })
+    assert.doesNotThrow(() => indexWorld(boundary))
+  }
+})
+
+test('world validation checks theme, optional room dimensions, wallSide, hub radius, and extra room bridge', () => {
+  const invalidCases = [
+    [w => addWorkshopRoom(w, { theme: 'studio' }), /theme/],
+    [w => addWorkshopRoom(w, { theme: '' }), /theme/],
+    [w => addWorkshopRoom(w, { width: 2.39 }), /width/],
+    [w => addWorkshopRoom(w, { width: 8.01 }), /width/],
+    [w => addWorkshopRoom(w, { width: 0 }), /width/],
+    [w => addWorkshopRoom(w, { width: NaN }), /width/],
+    [w => addWorkshopRoom(w, { width: Infinity }), /width/],
+    [w => addWorkshopRoom(w, { width: '4.4' }), /width/],
+    [w => addWorkshopRoom(w, { width: null }), /width/],
+    [w => addWorkshopRoom(w, { depth: 2.19 }), /depth/],
+    [w => addWorkshopRoom(w, { depth: 6.01 }), /depth/],
+    [w => addWorkshopRoom(w, { depth: -1 }), /depth/],
+    [w => addWorkshopRoom(w, { depth: NaN }), /depth/],
+    [w => addWorkshopRoom(w, { depth: Infinity }), /depth/],
+    [w => addWorkshopRoom(w, { depth: '3.2' }), /depth/],
+    [w => addWorkshopRoom(w, { depth: null }), /depth/],
+    [w => addWorkshopRoom(w, { wallSide: 'front' }), /wallSide/],
+    [w => addWorkshopRoom(w, { wallSide: '' }), /wallSide/],
+    [w => addWorkshopRoom(w, { wallSide: 123 }), /wallSide/],
+    [w => addWorkshopRoom(w, { wallSide: null }), /wallSide/],
+    [w => { w.rooms.find(r => r.theme === 'meeting').radius = 1.49 }, /radius/],
+    [w => { w.rooms.find(r => r.theme === 'meeting').radius = 4.01 }, /radius/],
+    [w => { w.rooms.find(r => r.theme === 'meeting').radius = NaN }, /radius/],
+    [w => { w.rooms.find(r => r.theme === 'meeting').radius = Infinity }, /radius/],
+    [w => { w.rooms.find(r => r.theme === 'meeting').radius = '2.67' }, /radius/],
+    [w => { w.rooms.find(r => r.theme === 'meeting').radius = null }, /radius/],
+    [w => { addWorkshopRoom(w); w.bridges.pop() }, /bridge/]
+  ]
+  for (const [mutate, reason] of invalidCases) {
+    const w = createWorld()
+    mutate(w)
+    assert.throws(() => indexWorld(w), reason)
+  }
+})

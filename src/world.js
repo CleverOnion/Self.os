@@ -80,9 +80,21 @@ export function indexWorld(world) {
     check(Number.isFinite(room.yaw), room.id + ' yaw')
     if (room.theme === 'meeting') {
       check(!hub && room.x === 0 && room.z === 0 && room.yaw === 0, 'fixed meeting room')
+      if (room.radius !== undefined) {
+        check(Number.isFinite(room.radius) && room.radius >= 1.5 && room.radius <= 4, room.id + ' radius')
+      }
       hub = room
     } else {
-      check(['research','design','dev','lab'].includes(room.theme), room.id + ' theme')
+      check(['research','design','dev','lab','workshop'].includes(room.theme), room.id + ' theme')
+      if (room.width !== undefined) {
+        check(Number.isFinite(room.width) && room.width >= 2.4 && room.width <= 8, room.id + ' width')
+      }
+      if (room.depth !== undefined) {
+        check(Number.isFinite(room.depth) && room.depth >= 2.2 && room.depth <= 6, room.id + ' depth')
+      }
+      if (room.wallSide !== undefined) {
+        check(room.wallSide === 'left' || room.wallSide === 'right', room.id + ' wallSide')
+      }
     }
     rooms.set(room.id, room)
   }
