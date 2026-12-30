@@ -4,12 +4,13 @@
 
 ## 当前状态
 
-- P1.7 已合入 `main`。正在 `phase1/world-acceptance` 进行 [P1.8 世界操作接口、性能与综合验收](superpowers/plans/2026-12-30-p1-8-world-acceptance.md)。
+- **Phase 1 已完成并合入 `main`**。下一阶段为 Phase 2 Agent 运行时，待定义首个可恢复的真实任务、授权与验收范围，见[路线图](ROADMAP.md)。
 - 主会话使用 Codex。编码和独立审查分别通过 Orca 派发 Codex Medium，明确指定推理档位，见[交接快照](ORCHESTRATION.md)。
 - `npm.cmd run dev` 启动[本地工作室](http://127.0.0.1:5173/)，`npm.cmd run check` 运行测试与构建。世界和实验记录在当前浏览器保存。角色动作是本地演示，尚无后台 Agent、跨设备同步、连接器或自动发布。
 
 ## 已验收的工作
 
+- [P1.8 综合验收](superpowers/plans/2026-12-30-p1-8-world-acceptance.md)（VA-01 `96e94c6`、VA-02）已通过独立测试审查、133 项测试和构建。浏览器验证恢复、碰撞保护、预览隔离、六工坊与 12 步撤销重做。性能数据来自桌面 Chrome。
 - [P1.7 成员寻路与角色动作](superpowers/plans/2026-12-30-p1-7-agent-navigation.md)（NA-01 `48ddc15`、NA-02 `2b1a199`）已通过独立复审。131 项测试、构建和隔离浏览器桌面与竖屏验证通过，覆盖工坊派遣、召回、多人抵达、开会和镜头跟随。
 - P1.6 已合入 `main` 并推送 `origin/main`（`phase1/object-bindings` fast-forward 合入）：包含 [OB-01](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（`73f4adb`）与 [OB-02](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（`06481af`），建立物件功能绑定协议、独立便签存储（`self.os.object.notes.v1`）、确定性 6×6 迷宫策略实验台与存储（`self.os.object.experiments.v1`）、收件箱直达与建造绑定选择；119/119 测试与构建通过，独立 Reviewer 全过，隔离浏览器实测通过、控制台零异常。
 - P1.5 已合入 `main` 并推送 `origin/main`（`phase1/canvas-builder` fast-forward 合入）：包含 [BD-01](superpowers/plans/2026-12-30-p1-5-canvas-builder.md)（`6b498b7`）与 [BD-02](superpowers/plans/2026-12-30-p1-5-canvas-builder.md)（`aceb081`），实现受约束世界建造命令引擎、撤销/重做栈、`self.os.world.custom.v1` 独立增量存档、画布建造工具栏、3D 资源与灯光清理、以及跨视口自动重排；107/107 测试与构建通过，隔离浏览器 4 组实测通过、控制台零异常。

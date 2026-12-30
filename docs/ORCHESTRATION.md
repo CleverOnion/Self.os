@@ -120,4 +120,4 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - 2026-12-30 已由 Codex 主会话接手。主会话负责规划、验收和集成，Developer 与独立 Reviewer 分别使用 Codex Medium。
 - P1.7 已验收，NA-01 为 `48ddc15`，NA-02 为 `2b1a199`。独立复审通过，131 项测试、构建与隔离浏览器派遣和会议验证通过。
-- 下一步在 P1.8 验证本地世界操作、性能与综合体验。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件。
+- P1.8 已完成（VA-01 `96e94c6`，VA-02 见[验收记录](superpowers/plans/2026-12-30-p1-8-world-acceptance.md)）。133 项测试与构建通过，Phase 1 收官。下一步从 `main` 设计 Phase 2 真实任务的最小验证范围。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件。

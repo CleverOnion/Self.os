@@ -17,11 +17,17 @@
 | [存储测试](../tests/inbox.test.js) · [视图测试](../tests/inbox-view.test.js) | 内存存储与简化节点验证行为。相机、WebGL、窄屏及真实浏览器存储需要另验 |
 | [Ralph](../scripts/ralph/ralph.sh) | 开发 Self.os 的本机命令行工具。网页不调用它，不读取开发账号和会话 |
 
-### P1.1 世界模型
+### Phase 1 世界模型
 
 每次打开工作室先创建内置世界。房间保存世界坐标，工位保存房间内的桌面位置与成员站立偏移。成员与桌子通过 `stationId` 找到工位，工位通过 `roomId` 找到房间。白板属于中央会议室。每座岛的桥梁记录起终房间与本地路径点，移动时按房间位置重建。桌面摆件和灯具仍属于装饰。
 
-`version: 1` 表示内置模型版本。ID 在五组集合中全局唯一，不从名称或排序推导。渲染节点、相机、动画进度与派生索引不进入世界数据。旧布局位置依次对应 `room-research`、`room-design`、`room-dev`、`room-lab`。两套视口沿用原有键。读取异常时使用默认值，单纯加载不会改写原记录。只接收内置世界，当前校验面向代码配置，不用于外部输入。
+`version: 1` 表示内置模型版本。ID 在五组集合中全局唯一，不从名称或排序推导。渲染节点、相机、动画进度与派生索引不进入世界数据。旧布局位置依次对应 `room-research`、`room-design`、`room-dev`、`room-lab`。启动时合并本地自定义世界，再应用当前视口布局。布局异常时回退并保留原记录。
+
+### 本地世界操作
+
+1. [建造会话](../src/world-builder.js) 通过 `addRoom`、`addObject`、`removeRoom`、`removeObject` 和 `undo`、`redo` 返回操作结果。先检查 `ok`，成功时使用返回的 `world` 更新场景。历史栈只在本次会话有效。
+2. [成员导航](../src/agent-navigation.js) 以 `syncWorld` 更新有效目标。派遣使用 `dispatchToRoom` 或 `dispatchToObject`，按时间步推进。删除正在访问的工坊会触发召回。渲染位置和成员访问状态不写入存档。
+3. [物件绑定](../src/object-bindings.js) 用稳定物件 ID 关联便签和实验记录。恢复设备不会自动运行实验。[跨模块测试](../tests/world-operations.test.js) 覆盖建造、两次重载、派遣、删除及撤销重做。
 
 ### 目前持久化了什么
 
@@ -39,7 +45,9 @@
 ]
 ```
 
-来源为 `manual`，状态可为 `pending` 或 `archived`。两种状态共用同一数组。切换状态按 ID 更新原位置，读取列表才按状态过滤。兼容旧版待处理记录。保存失败与数据损坏时不得用空列表覆盖原值。布局键 `self-studio-3d-v2` 和 `self-studio-3d-v2-p` 分别保存两种视口布局。切换域名、端口或浏览器后数据可能不可见。没有服务端副本、并发合并或自动备份。
+来源为 `manual`，状态可为 `pending` 或 `archived`。两种状态共用同一数组。切换状态按 ID 更新原位置，读取列表才按状态过滤。兼容旧版待处理记录。保存失败与数据损坏时不得用空列表覆盖原值。
+
+[布局存储](../src/layout-store.js) 使用 `self.os.layout.v1.desktop` 和 `self.os.layout.v1.portrait`，兼容迁移旧键 `self-studio-3d-v2` 和 `self-studio-3d-v2-p`。[自定义世界](../src/custom-world-store.js) 保存在 `self.os.world.custom.v1`，便签与实验分别使用 `self.os.object.notes.v1`、`self.os.object.experiments.v1`。切换域名、端口或浏览器后数据可能不可见。没有服务端副本、并发合并或自动备份。
 
 ## 目标架构 · 六个引擎
 
