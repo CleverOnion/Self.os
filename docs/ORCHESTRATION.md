@@ -117,18 +117,15 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 ## 当前规划器交接快照
 
 - **更新时间**：2026-12-30
-- **交出方 Planner**：Antigravity · Gemini Neon（高推理，已完成接班任务）
-- **预期接手方**：Codex · GPT-6.3-Astra（19:22 额度重置后可直接反向接手；若需提前推进，Gemini 高级模型也可在 `F:\code\new\Self.os` 主工作区继续）
-- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-save`
-- **当前最新功能提交**：`6905151`（`feat: WS-02 实现浏览器布局存档、旧布局迁移与双视口隔离`，其后紧跟本轮收尾文档提交）
+- **交出方 Planner**：Antigravity · Gemini Neon（高推理）
+- **预期接手方**：当前值班 Planner（继续派发 WG-01）或额度重置后的 Codex · GPT-6.3-Astra
+- **工作目录与分支**：`F:\code\new\Self.os` · `main`（即将切出 `phase1/world-gen` 执行 P1.3）
+- **当前最新功能提交**：`6905151`（P1.2 `phase1/world-save` 已复跑 `npm.cmd run check` 53/53 通过并 fast-forward 合入 `main`）
 - **本次规划与编排已完成事项**：
-  1. 落地 Orca 多模型编排体系（D09、`docs/ORCHESTRATION.md`、`AGENTS.md`、`docs/HANDOFF.md`），并按用户选择固化**方案 A**（备用 Reviewer 默认 `gemini-4-neon --effort medium`，明确小修复由主会话顺手复审）。
-  2. 通过 Orca Run `run_4b1430065cf5` 实战跑通 `WS-02` 全闭环：
-     - Developer（`gemini-helium`）按 TDD 实现 `src/layout-store.js`、`tests/layout-store.test.js`、`src/entry.js`。
-     - 独立 Reviewer（`gemini-4-neon`）首轮查出 2 项 `src/entry.js` 阻塞缺陷（R1-1 多指触控覆盖 `drag`、R1-2 拖动途中按 `Esc` 未中止拖拽）与 1 项测试建议（R1-3），经 `orca orchestration send` 发回原 Developer 修复并通过 R2 复审（`APPROVED`）。
-     - `npm.cmd run check` 53/53 测试与构建通过；Orca 内置隔离浏览器 5 组实测全部通过、控制台零异常。
-- **尚未解决 / 待用户拍板事项**：
-  - `phase1/world-save` 已完成 P1.2（WS-01 + WS-02），尚未合入 `main`，待用户在主仓库体验确认后决定是否合入 `main`。
-  - 下一阶段（P1.3 · 从数据生成房间、处理碰撞与连桥，或结合 P1.1 候选体验在研究室放置可点击收件箱物件）尚未立项拆分。
-  - 临时工作区 `Continue astra work`（`manatee`）无有效改动，可由用户直接删除，后续统一在 `F:\code\new\Self.os` 主工作区推进。
-- **下一步建议**：在 `F:\code\new\Self.os` 核对 `git status -sb` 与 `orca orchestration worker-list`，与用户确认是否将 `phase1/world-save` 合入 `main`，再按 `docs/ROADMAP.md` 拆分下一里程碑任务书并用 Orca 派发。
+  1. 复跑 `npm.cmd run check`（53/53 测试与构建全绿），将 `phase1/world-save` fast-forward 合入 `main`。
+  2. 完成 P1.3（数据驱动生成房间、碰撞检测与动态连桥）里程碑立项，在 [2026-12-30-p1-3-world-gen.md](superpowers/plans/2026-12-30-p1-3-world-gen.md) 中拆分为 WG-01 / WG-02 / WG-03，并起草完成自包含的 **WG-01 任务书**（`src/world.js` 向后兼容扩展 + `src/world-geometry.js` 精确 2D OBB/圆岛碰撞与动态连桥选边 + 测试）。
+  3. 同步更新 [STATUS.md](STATUS.md)、[ROADMAP.md](ROADMAP.md) 与本交接快照。
+- **尚未解决 / 待推进事项**：
+  - 从最新 `main` 切出 `phase1/world-gen` 分支，通过 Orca 派发 Developer（`antigravity` / `gemini-helium`）执行 **WG-01**，交付后派发独立只读 Reviewer（Codex 可用时首选 Codex，否则按方案 A 使用 `antigravity` / `gemini-4-neon --effort medium`）。
+  - WG-01 验收通过后再细化并派发 WG-02（3D 场景按数据生成房间与动态连桥）与 WG-03（拖拽防碰撞约束与多房间布局存档兼容）。
+- **下一步建议**：在 `F:\code\new\Self.os` 确认工作树干净与 `orca orchestration worker-list` 无活跃写入者，切出 `phase1/world-gen` 并派发 WG-01。
