@@ -1,15 +1,9 @@
-import { createWorld, indexWorld } from './world.js'
+import { indexWorld } from './world.js'
+import { validateWorldLayout, WORLD_BOUNDS } from './world-geometry.js'
 
 const SNAPSHOT_VERSION = 1
-const MAX_ABS_X = 14
-const MAX_ABS_Z = 12
 const SNAPSHOT_KEYS = ['version', 'rooms']
 const ROOM_KEYS = ['id', 'x', 'z']
-const DEFAULT_QUADRANTS = new Map(
-  createWorld().rooms
-    .filter(room => room.theme !== 'meeting')
-    .map(({ id, x, z }) => [id, { x: Math.sign(x), z: Math.sign(z) }])
-)
 
 function fail(prefix, ok, message) {
   if (!ok) throw new Error(prefix + ': ' + message)
@@ -26,15 +20,23 @@ function formatVersion(version) {
   return '[' + type + ']'
 }
 
+function formatConflict(conflict) {
+  if (conflict.type === 'out-of-bounds') return conflict.roomId + ' coordinates out of bounds'
+  return conflict.roomId + ' overlaps with ' + conflict.otherId
+}
+
 function checkRoomCoordinates(id, x, z, prefix) {
   fail(prefix, Number.isFinite(x) && Number.isFinite(z), id + ' coordinates must be finite numbers')
-  fail(prefix, Math.abs(x) <= MAX_ABS_X && Math.abs(z) <= MAX_ABS_Z, id + ' coordinates out of bounds')
-  const quadrant = DEFAULT_QUADRANTS.get(id)
   fail(
     prefix,
-    quadrant !== undefined && Math.sign(x) === quadrant.x && Math.sign(z) === quadrant.z,
-    id + ' coordinates must match default quadrant and be non-zero'
+    Math.abs(x) <= WORLD_BOUNDS.maxX && Math.abs(z) <= WORLD_BOUNDS.maxZ,
+    id + ' coordinates out of bounds'
   )
+}
+
+function checkWorldGeometry(world, prefix) {
+  const result = validateWorldLayout(world, { bounds: WORLD_BOUNDS })
+  fail(prefix, result.valid, result.conflicts.map(formatConflict).join('; '))
 }
 
 function isPlainObject(value) {
@@ -60,6 +62,7 @@ export function captureLayout(world) {
     checkRoomCoordinates(id, room.x, room.z, 'Invalid layout')
     rooms.push({ id, x: room.x, z: room.z })
   }
+  checkWorldGeometry(world, 'Invalid layout')
   return { version: SNAPSHOT_VERSION, rooms }
 }
 
@@ -98,5 +101,6 @@ export function restoreLayout(world, snapshot) {
     room.x = point.x
     room.z = point.z
   }
+  checkWorldGeometry(next, 'Invalid layout snapshot')
   return next
 }

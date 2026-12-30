@@ -2,6 +2,7 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
 import {createWorld, indexWorld, applyLayout} from './world.js'
+import {resolveRoomPosition} from './world-geometry.js'
 import {captureLayout, restoreLayout} from './layout-snapshot.js'
 import {createLayoutStore} from './layout-store.js'
 import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './studio-finish.js'
@@ -19,6 +20,8 @@ const V=(x=0,y=0,z=0)=>new T.Vector3(x,y,z),pi=Math.PI,tau=pi*2,{sin,cos}=Math
 const cream=0xfff4dd,white=0xfffdf7,oak=0xd99352,light=0xf3ba76,wood=0xab6037,dark=0x473438,black=0x202931,gold=0xffb51b,red=0xff6240,mint=0x49bc94,blue=0x508ef8,lilac=0xae8aff,pink=0xf085a8
 const DEFAULT_ROOM_WALL=0xf4d4bd, DEFAULT_ROOM_ACCENT=0xc97b52
 const PREVIEW_NOTICE='预览模式不保存布局到本地存储'
+const EDIT_NOTICE='拖动工位岛自由布置 · 自动避让碰撞并连接木桥'
+const COLLISION_NOTICE='与其他房间或会议室太近，已保持安全间距'
 const roomWall=model=>Number.isFinite(model?.wall)?model.wall:DEFAULT_ROOM_WALL
 const roomAccent=model=>Number.isFinite(model?.accent)?model.accent:DEFAULT_ROOM_ACCENT
 const roomName=model=>typeof model?.name==='string'&&model.name.length>0?model.name:(model?.id??'')
@@ -697,8 +700,30 @@ function fit(reset=true){
 }
 const layoutStore=createLayoutStore(()=>window.localStorage)
 const modeStates={desktop:null,portrait:null}
-let activeMode=null
+let activeMode=null,collisionBannerActive=false
 const currentMode=()=>mobile()?'portrait':'desktop'
+function restoreModeBanner(){
+ collisionBannerActive=false
+ const state=modeStates[activeMode]
+ if(state?.statusMessage)banner(state.statusMessage)
+ else if(edit)banner(EDIT_NOTICE)
+ else banner('')
+}
+function updateDragCollisionBanner(blocked){
+ const state=modeStates[activeMode]
+ if(state?.statusMessage){
+  collisionBannerActive=false
+  return
+ }
+ if(blocked){
+  if(!collisionBannerActive){
+   collisionBannerActive=true
+   banner(COLLISION_NOTICE)
+  }
+ }else if(collisionBannerActive){
+  restoreModeBanner()
+ }
+}
 function defaultSnapshot(mode){
  const next=createWorld()
  applyLayout(indexWorld(next),mode==='portrait')
@@ -751,9 +776,7 @@ function readLayout(){
   }
  }
  applySnapshotToScene(state.snapshot,previewMode?(state.previewCoords??previewInitialCoords):null)
- if(state.statusMessage)banner(state.statusMessage)
- else if(edit)banner('拖动工位岛重新布局 · 每间房在自己的分区内移动')
- else banner('')
+ restoreModeBanner()
 }
 function persist({force=false}={}){
  const state=modeStates[activeMode]
@@ -803,8 +826,9 @@ function setMode(v){
  $('#gather').hidden=v;$('#done').hidden=$('#backLayout').hidden=!v
  $('#hint').textContent=v?'拖动房间 · 滚轮缩放':'拖动旋转 · 滚轮缩放'
  const state=modeStates[activeMode]
+ collisionBannerActive=false
  if(v){
-  banner(state?.statusMessage||'拖动工位岛重新布局 · 每间房在自己的分区内移动')
+  banner(state?.statusMessage||EDIT_NOTICE)
   fit();targetZoom*=.8;eGoal=.74
  }else{
   if(state&&!state.canSave)banner(state.statusMessage||'布局存档异常，本次无法保存')
@@ -878,7 +902,7 @@ function popup(kind){
  $('#inbox').hidden=!isInbox
  $('#popup').hidden=isInbox
  if(isInbox)refreshInbox()
- else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动各自分区内的四座工位岛。木桥会随之连接，布局保存在本浏览器。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
+ else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞。木桥会随之连接，布局保存在本浏览器。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
  dialog.showModal()
  if(isInbox)$('#idea-form').elements.idea.focus()
 }
@@ -907,7 +931,8 @@ document.addEventListener('click',e=>{
   if(previewMode)state.previewCoords=capturePreviewCoords()
   if(!edit)setMode(true)
   else{fit();targetZoom*=.8;eGoal=.74}
-  if(persist({force:true})&&!hadNotice)banner('拖动工位岛重新布局 · 每间房在自己的分区内移动')
+  collisionBannerActive=false
+  if(persist({force:true})&&!hadNotice)banner(EDIT_NOTICE)
   break
  }
  case 'gather':gather();break
@@ -944,8 +969,10 @@ map.onpointerdown=e=>{
  map.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[x,y])
  if(drag||pointers.size>1){
   if(drag?.target){
+   const hadCollision=collisionBannerActive
    const changed=recordDraggedState(drag.target,drag.startRoom,true)
-   if(changed&&modeStates[activeMode]?.statusMessage)banner(modeStates[activeMode].statusMessage)
+   if(hadCollision)restoreModeBanner()
+   else if(changed&&modeStates[activeMode]?.statusMessage)banner(modeStates[activeMode].statusMessage)
    drag.target=null
   }
   if(drag){drag.moved=true;return}
@@ -962,8 +989,10 @@ map.onpointermove=e=>{
  let [a,b]=[...pointers.entries()].find(([id])=>id!==e.pointerId)[1]
  zoomBy(Math.hypot(x-a,y-b)/Math.max(5,Math.hypot(lx-a,ly-b)));move((x-lx)*.5,(y-ly)*.5);drag.moved=true
  if(drag.target){
+  const hadCollision=collisionBannerActive
   const changed=recordDraggedState(drag.target,drag.startRoom,true)
-  if(changed&&modeStates[activeMode]?.statusMessage)banner(modeStates[activeMode].statusMessage)
+  if(hadCollision)restoreModeBanner()
+  else if(changed&&modeStates[activeMode]?.statusMessage)banner(modeStates[activeMode].statusMessage)
   drag.target=null
  }
  return
@@ -972,12 +1001,14 @@ map.onpointermove=e=>{
  drag.moved=true
  if(focus||selected){closePanel()}if(drag.pan)move(x-lx,y-ly)
  else if(drag.target){
- let p=level(x,y).sub(drag.start).add(drag.origin),sg=Math.sign(drag.origin.x),sz=Math.sign(drag.origin.z)
+ const p=level(x,y).sub(drag.start).add(drag.origin)
  const {model,g}=drag.target
- const isExtra=extraRoomIds.has(model.id)
- model.x=isExtra||sg===0?clamp(p.x,-13.9,13.9):sg*clamp(p.x*sg,mobile()?3.45:5.04,13.9)
- model.z=isExtra||sz===0?clamp(p.z,-11.9,11.9):sz*clamp(p.z*sz,mobile()?5.45:3.25,11.9)
- g.position.set(model.x,0,model.z);rebuild()
+ const res=resolveRoomPosition(studio,model.id,{x:p.x,z:p.z})
+ if(res.x!==model.x||res.z!==model.z){
+  model.x=res.x;model.z=res.z
+  g.position.set(model.x,0,model.z);rebuild()
+ }
+ updateDragCollisionBanner(res.blocked)
  }else if(edit)move(x-lx,y-ly)
  else{aGoal-=(x-lx)*.007;eGoal=clamp(eGoal+(y-ly)*.005,.14,1.38)}
 }
@@ -1001,7 +1032,9 @@ function recordDraggedState(target,startRoom,notifyUnsaved=false){
 }
 function cancelDrag(){
  if(!drag&&!pointers.size)return
+ const hadCollision=collisionBannerActive
  if(drag?.target)recordDraggedState(drag.target,drag.startRoom,true)
+ if(hadCollision)restoreModeBanner()
  for(const pointerId of pointers.keys()){
   try{if(map.hasPointerCapture?.(pointerId))map.releasePointerCapture(pointerId)}catch{}
  }
@@ -1018,12 +1051,14 @@ function release(e){
  else closePanel()
  }
  if(drag.target){
+  const hadCollision=collisionBannerActive
   const changed=recordDraggedState(drag.target,drag.startRoom,e.type!=='pointerup')
   const state=modeStates[activeMode]
   if(changed){
    if(e.type==='pointerup'&&state?.canSave)persist()
    else if(state?.statusMessage)banner(state.statusMessage)
   }
+  if(hadCollision)restoreModeBanner()
  }
  drag=null;hover=null;map.style.cursor=''
 }

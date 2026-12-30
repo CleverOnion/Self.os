@@ -196,7 +196,7 @@ test('restoreLayout rejects unsupported versions, malformed shapes, and invalid 
   }
 })
 
-test('restoreLayout enforces coordinate types, finiteness, bounds, and quadrant signs with boundary inclusive', () => {
+test('restoreLayout enforces coordinate types, finiteness, and bounds with boundary inclusive', () => {
   const world = createWorld()
   const boundsSnapshot = captureLayout(world)
   setSnapshotRoom(boundsSnapshot, 'room-research', { x: -14, z: -12 })
@@ -220,11 +220,9 @@ test('restoreLayout enforces coordinate types, finiteness, bounds, and quadrant 
     ['null x', { x: null }],
     ['boolean z', { z: true }],
     ['x below -14', { x: -14.01 }],
-    ['z above 12', { z: 12.01 }],
-    ['zero x', { x: 0 }],
-    ['negative zero z', { z: -0 }],
-    ['flipped x sign', { x: 5.48 }],
-    ['flipped z sign', { z: -4.53 }]
+    ['x above 14', { x: 14.01 }],
+    ['z below -12', { z: -12.01 }],
+    ['z above 12', { z: 12.01 }]
   ]
 
   for (const [label, patch] of invalidCoords) {
@@ -237,6 +235,40 @@ test('restoreLayout enforces coordinate types, finiteness, bounds, and quadrant 
     assert.throws(() => restoreLayout(target, snapshot), /room-dev/, label)
     assert.equal(JSON.stringify(target), before, `${label} partially mutated world`)
   }
+})
+
+test('captureLayout and restoreLayout allow valid cross-quadrant and axis positions', () => {
+  const axisWorld = createWorld()
+  moveRoom(axisWorld, 'room-research', 0, -7.8)
+  moveRoom(axisWorld, 'room-design', 6.5, -4.29)
+  moveRoom(axisWorld, 'room-lab', 0, 8.2)
+  const axisBefore = JSON.stringify(axisWorld)
+  const axisSnapshot = JSON.parse(JSON.stringify(captureLayout(axisWorld)))
+  assert.equal(JSON.stringify(axisWorld), axisBefore)
+
+  const target = createWorld()
+  const targetBefore = JSON.stringify(target)
+  const restoredAxis = restoreLayout(target, axisSnapshot)
+  assert.equal(JSON.stringify(target), targetBefore)
+  assert.equal(getRoom(restoredAxis, 'room-research').x, 0)
+  assert.equal(getRoom(restoredAxis, 'room-research').z, -7.8)
+  assert.equal(getRoom(restoredAxis, 'room-design').x, 6.5)
+  assert.equal(getRoom(restoredAxis, 'room-lab').x, 0)
+  assert.equal(getRoom(restoredAxis, 'room-lab').z, 8.2)
+
+  const swappedWorld = createWorld()
+  moveRoom(swappedWorld, 'room-research', 5.48, -4.29)
+  moveRoom(swappedWorld, 'room-design', -5.48, -4.29)
+  const swappedSnapshot = JSON.parse(JSON.stringify(captureLayout(swappedWorld)))
+  const restoredSwapped = restoreLayout(createWorld(), swappedSnapshot)
+  assert.deepEqual(
+    [getRoom(restoredSwapped, 'room-research').x, getRoom(restoredSwapped, 'room-research').z],
+    [5.48, -4.29]
+  )
+  assert.deepEqual(
+    [getRoom(restoredSwapped, 'room-design').x, getRoom(restoredSwapped, 'room-design').z],
+    [-5.48, -4.29]
+  )
 })
 
 test('restoring the same snapshot repeatedly is idempotent', () => {
@@ -266,65 +298,126 @@ test('captureLayout and restoreLayout reject invalid worlds', () => {
   assert.throws(() => restoreLayout(badWorld, validSnapshot), /version/i)
 })
 
-test('restoreLayout handles tiny coordinates and repeated restore without underflow', () => {
+test('restoreLayout handles tiny non-colliding coordinates and repeated restore without underflow', () => {
   const source = createWorld()
-  moveRoom(source, 'room-research', -1e-200, -1e-200)
+  moveRoom(source, 'room-research', -1e-200, -9.2)
   const snapshot = JSON.parse(JSON.stringify(captureLayout(source)))
 
   const first = restoreLayout(createWorld(), snapshot)
   const second = restoreLayout(first, snapshot)
 
   assert.equal(getRoom(first, 'room-research').x, -1e-200)
-  assert.equal(getRoom(first, 'room-research').z, -1e-200)
+  assert.equal(getRoom(first, 'room-research').z, -9.2)
   assert.deepEqual(second, first)
 })
 
-test('restoreLayout checks quadrants against built-in defaults instead of current target coordinates', () => {
+test('restoreLayout validates the resulting layout instead of stale target coordinates', () => {
   const originalSnapshot = captureLayout(createWorld())
-  const badXSnapshot = captureLayout(createWorld())
-  setSnapshotRoom(badXSnapshot, 'room-research', { x: 8 })
-  const badZSnapshot = captureLayout(createWorld())
-  setSnapshotRoom(badZSnapshot, 'room-research', { z: 6 })
+  const hubCollisionSnapshot = captureLayout(createWorld())
+  setSnapshotRoom(hubCollisionSnapshot, 'room-research', { x: 0, z: -2.5 })
+  const roomCollisionSnapshot = captureLayout(createWorld())
+  setSnapshotRoom(roomCollisionSnapshot, 'room-research', { x: 5.48, z: -4.29 })
 
-  const movedXTarget = createWorld()
-  moveRoom(movedXTarget, 'room-research', 6, -4.29)
-  const movedXBefore = JSON.stringify(movedXTarget)
+  const collidingTarget = createWorld()
+  moveRoom(collidingTarget, 'room-research', 0, -2.5)
+  const targetBefore = JSON.stringify(collidingTarget)
 
-  assert.throws(() => restoreLayout(movedXTarget, badXSnapshot), /room-research/)
-  assert.equal(JSON.stringify(movedXTarget), movedXBefore)
+  assert.throws(() => restoreLayout(collidingTarget, hubCollisionSnapshot), /room-research/)
+  assert.throws(() => restoreLayout(collidingTarget, roomCollisionSnapshot), /room-research/)
+  assert.equal(JSON.stringify(collidingTarget), targetBefore)
 
-  const recoveredX = restoreLayout(movedXTarget, originalSnapshot)
-  assert.equal(getRoom(recoveredX, 'room-research').x, -5.48)
-  assert.equal(JSON.stringify(movedXTarget), movedXBefore)
-
-  const movedZTarget = createWorld()
-  moveRoom(movedZTarget, 'room-research', -5.48, 5)
-  const movedZBefore = JSON.stringify(movedZTarget)
-
-  assert.throws(() => restoreLayout(movedZTarget, badZSnapshot), /room-research/)
-  assert.equal(JSON.stringify(movedZTarget), movedZBefore)
-
-  const recoveredZ = restoreLayout(movedZTarget, originalSnapshot)
-  assert.equal(getRoom(recoveredZ, 'room-research').z, -4.29)
-  assert.equal(JSON.stringify(movedZTarget), movedZBefore)
+  const recovered = restoreLayout(collidingTarget, originalSnapshot)
+  assert.equal(getRoom(recovered, 'room-research').x, -5.48)
+  assert.equal(getRoom(recovered, 'room-research').z, -4.29)
+  assert.equal(JSON.stringify(collidingTarget), targetBefore)
 })
 
-test('captureLayout enforces the same coordinate constraints as restoreLayout without mutating world', () => {
-  for (const [label, x, z] of [
-    ['zero x', 0, -4.29],
-    ['positive x', 6, -4.29],
-    ['x below -14', -15, -4.29],
-    ['zero z', -5.48, 0],
-    ['positive z', -5.48, 5],
-    ['z below -12', -5.48, -13]
-  ]) {
+test('captureLayout and restoreLayout reject out-of-bounds, room overlaps, and hub collisions without mutating inputs', () => {
+  const invalidCases = [
+    ['x below -14', -14.01, -4.29],
+    ['x above 14', 14.01, -4.29],
+    ['z below -12', -5.48, -12.01],
+    ['z above 12', -5.48, 12.01],
+    ['overlap with room-design', 5.48, -4.29],
+    ['overlap with central hub', 0, -2.5],
+    ['same-quadrant overlap with central hub', -2.5, -2.5],
+    ['rotated corner hitting central hub', 0, -5],
+    ['zero clearance overlap with hub', 0, -4.29]
+  ]
+
+  for (const [label, x, z] of invalidCases) {
     const world = createWorld()
     moveRoom(world, 'room-research', x, z)
-    const before = JSON.stringify(world)
+    const worldBefore = JSON.stringify(world)
 
-    assert.throws(() => captureLayout(world), /room-research/, label)
-    assert.equal(JSON.stringify(world), before, `${label} mutated world`)
+    assert.throws(() => captureLayout(world), /room-research/, `captureLayout: ${label}`)
+    assert.equal(JSON.stringify(world), worldBefore, `captureLayout mutated world for ${label}`)
+
+    const target = createWorld()
+    const snapshot = captureLayout(target)
+    setSnapshotRoom(snapshot, 'room-research', { x, z })
+    const targetBefore = JSON.stringify(target)
+    const snapshotBefore = JSON.stringify(snapshot)
+
+    assert.throws(() => restoreLayout(target, snapshot), /room-research/, `restoreLayout: ${label}`)
+    assert.equal(JSON.stringify(target), targetBefore, `restoreLayout mutated target for ${label}`)
+    assert.equal(JSON.stringify(snapshot), snapshotBefore, `restoreLayout mutated snapshot for ${label}`)
   }
+})
+
+test('captureLayout and restoreLayout support an extra workshop room with JSON roundtrip and collision checks', () => {
+  const makeWorkshopWorld = (x = 0, z = -8.2) => {
+    const world = createWorld()
+    world.rooms.push({
+      id: 'room-workshop',
+      theme: 'workshop',
+      name: '木工坊',
+      x,
+      z,
+      yaw: 0,
+      width: 4.4,
+      depth: 3.2,
+      wallSide: 'right',
+      wall: 0xf4d4bd,
+      accent: 0xc97b52
+    })
+    world.bridges.push({
+      id: 'bridge-workshop',
+      fromId: 'room-workshop',
+      toId: 'room-meeting',
+      gate: { x: -1.32, z: 1.576 },
+      approach: { x: -1.32, z: 0.995 }
+    })
+    return world
+  }
+
+  const world = makeWorkshopWorld(0, -8.2)
+  const snapshot = JSON.parse(JSON.stringify(captureLayout(world)))
+  assert.equal(snapshot.version, 1)
+  assert.equal(snapshot.rooms.length, 5)
+  assert.ok(snapshot.rooms.some(room => room.id === 'room-workshop' && room.x === 0 && room.z === -8.2))
+  assert.equal(snapshot.rooms.some(room => room.id === 'room-meeting'), false)
+
+  setSnapshotRoom(snapshot, 'room-workshop', { x: 11, z: 0 })
+  const base = makeWorkshopWorld(0, -8.2)
+  const baseBefore = JSON.stringify(base)
+  const restored = restoreLayout(base, snapshot)
+  assert.equal(JSON.stringify(base), baseBefore)
+  assert.deepEqual(
+    [getRoom(restored, 'room-workshop').x, getRoom(restored, 'room-workshop').z],
+    [11, 0]
+  )
+  assert.deepEqual(restoreLayout(restored, snapshot), restored)
+
+  const colliding = makeWorkshopWorld(-5.48, -4.29)
+  const collidingBefore = JSON.stringify(colliding)
+  assert.throws(() => captureLayout(colliding), /room-workshop/)
+  assert.equal(JSON.stringify(colliding), collidingBefore)
+
+  const badSnapshot = captureLayout(base)
+  setSnapshotRoom(badSnapshot, 'room-workshop', { x: 0, z: -2.5 })
+  assert.throws(() => restoreLayout(base, badSnapshot), /room-workshop/)
+  assert.equal(JSON.stringify(base), baseBefore)
 })
 
 test('restoreLayout reports version field for non-coercible symbol version', () => {

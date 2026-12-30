@@ -163,7 +163,7 @@ test('migrates valid legacy layout even when equal to built-in defaults, plus ti
   const desktopDefault = [[-5.48, -4.29], [5.48, -4.29], [-5.48, 4.53], [5.48, 4.53]]
   const portraitDefault = [[-3.53, -7.45], [3.53, -7.45], [-3.53, 7.45], [3.53, 7.45]]
   const boundary = [[-14, -12], [14, -12], [-14, 12], [14, 12]]
-  const tiny = [[-1e-200, -1e-200], [1e-200, -1e-200], [-1e-200, 1e-200], [1e-200, 1e-200]]
+  const tiny = [[-1e-200, -8.2], [6.2, -4.5], [-6.2, 4.5], [6.2, 4.5]]
 
   for (const [mode, pairs] of [
     ['desktop', desktopDefault],
@@ -225,7 +225,8 @@ test('corrupted legacy layout falls back to default without auto-writing and all
     JSON.stringify([[-7, -12.01], [6, -5.2], [-6.1, 5.9], [5.9, 5.4]]),
     '[[-0,-5],[6,-5.2],[-6.1,5.9],[5.9,5.4]]',
     JSON.stringify([[0, -5], [6, -5.2], [-6.1, 5.9], [5.9, 5.4]]),
-    JSON.stringify([[7, -5], [6, -5.2], [-6.1, 5.9], [5.9, 5.4]])
+    JSON.stringify([[7, -5], [6, -5.2], [-6.1, 5.9], [5.9, 5.4]]),
+    JSON.stringify([[-1, -1], [1, -1], [-1, 1], [1, 1]])
   ]
 
   for (const raw of badLegacy) {
@@ -270,8 +271,9 @@ test('corrupted or unsupported new key enters protected state without reading ol
     ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], extra: 1 }, ...validDesktop.rooms.slice(1)] })],
     ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], x: '-7' }, ...validDesktop.rooms.slice(1)] })],
     ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], x: -15 }, ...validDesktop.rooms.slice(1)] })],
-    ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], x: 0 }, ...validDesktop.rooms.slice(1)] })],
-    ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], x: 7 }, ...validDesktop.rooms.slice(1)] })]
+    ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], z: 12.1 }, ...validDesktop.rooms.slice(1)] })],
+    ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], x: 0, z: -2.5 }, ...validDesktop.rooms.slice(1)] })],
+    ['snapshot-invalid', JSON.stringify({ version: 1, rooms: [{ ...validDesktop.rooms[0], x: 6, z: -5.2 }, ...validDesktop.rooms.slice(1)] })]
   ]
 
   for (const [expectedReason, raw] of badNewValues) {
@@ -482,13 +484,103 @@ test('save failure leaves previous archive untouched and reports unsaved until r
   assert.equal(mem.data.get(DESKTOP_OLD), JSON.stringify(DESKTOP_SAMPLE))
 })
 
-test('save rejects invalid world before writing to storage', () => {
+test('save rejects invalid, colliding, or out-of-bounds world before writing to storage', () => {
   const mem = createMemoryStorage()
   const store = createLayoutStore(() => mem.storage)
-  const badWorld = createWorld()
-  badWorld.rooms[0].x = 0
-  assert.throws(() => store.save('desktop', badWorld), /room-research/)
+
+  const hubCollision = createWorld()
+  hubCollision.rooms[0].x = 0
+  assert.throws(() => store.save('desktop', hubCollision), /room-research/)
+
+  const roomOverlap = createWorld()
+  roomOverlap.rooms[0].x = roomOverlap.rooms[1].x
+  roomOverlap.rooms[0].z = roomOverlap.rooms[1].z
+  assert.throws(() => store.save('desktop', roomOverlap), /room-research/)
+
+  const outOfBounds = createWorld()
+  outOfBounds.rooms[0].x = -15
+  assert.throws(() => store.save('desktop', outOfBounds), /room-research/)
+
   assert.equal(mem.writes.length, 0)
+})
+
+test('cross-quadrant and axis non-colliding new key saves and reloads cleanly', () => {
+  const mem = createMemoryStorage({ [INBOX_KEY]: INBOX_SAMPLE })
+  const store = createLayoutStore(() => mem.storage)
+
+  const axisWorld = createWorld()
+  axisWorld.rooms[0].x = 0
+  axisWorld.rooms[0].z = -7.8
+  axisWorld.rooms[1].x = 6.5
+  axisWorld.rooms[3].x = 0
+  axisWorld.rooms[3].z = 8.2
+
+  const saved = store.save('desktop', axisWorld)
+  assert.equal(saved.ok, true)
+  assert.equal(saved.saved, true)
+  assert.equal(mem.writes.length, 1)
+  assert.equal(mem.writes[0].key, DESKTOP_NEW)
+  assert.deepEqual(assertSnapshotSchema(mem.writes[0].value), captureLayout(axisWorld))
+
+  const reloaded = createLayoutStore(() => mem.storage).load('desktop')
+  assert.equal(reloaded.source, 'storage')
+  assert.equal(reloaded.canSave, true)
+  assert.equal(reloaded.protected, false)
+  assert.equal(reloaded.world.rooms.find(r => r.id === 'room-research').x, 0)
+  assert.equal(reloaded.world.rooms.find(r => r.id === 'room-research').z, -7.8)
+  assert.equal(reloaded.world.rooms.find(r => r.id === 'room-lab').x, 0)
+  assert.equal(reloaded.world.rooms.find(r => r.id === 'room-lab').z, 8.2)
+  assert.equal(mem.data.get(INBOX_KEY), INBOX_SAMPLE)
+
+  const swappedWorld = createWorld()
+  swappedWorld.rooms[0].x = 5.48
+  swappedWorld.rooms[0].z = -4.29
+  swappedWorld.rooms[1].x = -5.48
+  swappedWorld.rooms[1].z = -4.29
+  assert.equal(store.save('desktop', swappedWorld).ok, true)
+  const reloadedSwapped = createLayoutStore(() => mem.storage).load('desktop')
+  assert.equal(reloadedSwapped.source, 'storage')
+  assert.equal(reloadedSwapped.world.rooms.find(r => r.id === 'room-research').x, 5.48)
+  assert.equal(reloadedSwapped.world.rooms.find(r => r.id === 'room-design').x, -5.48)
+})
+
+test('colliding new key enters protected state without reading old key or overwriting archive', () => {
+  const baseRooms = captureLayout(createWorld()).rooms
+  const collidingArchives = [
+    JSON.stringify({
+      version: 1,
+      rooms: baseRooms.map(room => (room.id === 'room-research' ? { ...room, x: 5.48, z: -4.29 } : room))
+    }),
+    JSON.stringify({
+      version: 1,
+      rooms: baseRooms.map(room => (room.id === 'room-research' ? { ...room, x: 0, z: -2.5 } : room))
+    })
+  ]
+
+  for (const raw of collidingArchives) {
+    const mem = createMemoryStorage({
+      [DESKTOP_NEW]: raw,
+      [DESKTOP_OLD]: JSON.stringify(DESKTOP_SAMPLE),
+      [INBOX_KEY]: INBOX_SAMPLE
+    })
+    const store = createLayoutStore(() => mem.storage)
+    const loaded = store.load('desktop')
+    assert.equal(loaded.source, 'default')
+    assert.equal(loaded.canSave, false)
+    assert.equal(loaded.protected, true)
+    assert.equal(loaded.reason, 'snapshot-invalid')
+    assert.deepEqual(mem.reads, [DESKTOP_NEW])
+    assert.equal(mem.writes.length, 0)
+    assert.equal(mem.data.get(DESKTOP_NEW), raw)
+    assert.equal(mem.data.get(DESKTOP_OLD), JSON.stringify(DESKTOP_SAMPLE))
+    assert.equal(mem.data.get(INBOX_KEY), INBOX_SAMPLE)
+
+    const blockedSave = store.save('desktop', createWorld())
+    assert.equal(blockedSave.ok, false)
+    assert.equal(blockedSave.protected, true)
+    assert.equal(mem.writes.length, 0)
+    assert.equal(mem.data.get(DESKTOP_NEW), raw)
+  }
 })
 
 test('save handles temporary getStorage failure and succeeds on retry', () => {
