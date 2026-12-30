@@ -1,7 +1,9 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
-import {createWorld, indexWorld, applyLayout, legacyLayout} from './world.js'
+import {createWorld, indexWorld, applyLayout} from './world.js'
+import {captureLayout, restoreLayout} from './layout-snapshot.js'
+import {createLayoutStore} from './layout-store.js'
 import {studioLight, roomFabrics, paintWood, paintRug, paintWindow} from './studio-finish.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
@@ -509,7 +511,10 @@ function layout(){
  W=window.innerWidth;H=window.innerHeight
  render.setPixelRatio(Math.min(devicePixelRatio,1.65));render.setSize(W,H,false);scale=Math.min(W/18.5,(H-(H<550?92:171))/10.89)
  if(mobile())scale=Math.min(W/14.6,(H-208)/17.5);if(scale<6)scale=6
- if(first||mobile()!==portraitStart){readLayout();fit();if(edit){targetZoom*=.8;eGoal=.78}}
+ if(first||mobile()!==portraitStart){
+  if(!first)cancelDrag()
+  readLayout();fit();if(edit){targetZoom*=.8;eGoal=.78}
+ }
  updateCamera(1)
 }
 function updateCamera(d){
@@ -551,29 +556,98 @@ function fit(reset=true){
  targetZoom=Math.min(1,(mobile()?14.6:18.5)/w,(mobile()?20.4:14.1)/d)
  if(!reset)targetZoom*=Math.min(1,10/((Math.abs(cos(aGoal))*d+Math.abs(sin(aGoal))*w)*sin(eGoal)+3*cos(eGoal)))
 }
-const layoutKey=()=> 'self-studio-3d-v2'+(mobile()?'-p':'')
-function positionRooms(saved){
- applyLayout(index,mobile(),saved)
- for(const {g,model} of rooms)g.position.set(model.x,0,model.z)
+const layoutStore=createLayoutStore(()=>window.localStorage)
+const modeStates={desktop:null,portrait:null}
+let activeMode=null
+const currentMode=()=>mobile()?'portrait':'desktop'
+function defaultSnapshot(mode){
+ const next=createWorld()
+ applyLayout(indexWorld(next),mode==='portrait')
+ return captureLayout(next)
+}
+function applySnapshotToScene(snapshot){
+ const nextWorld=restoreLayout(createWorld(),snapshot)
+ const nextIndex=indexWorld(nextWorld)
+ for(const id of index.bridges.keys()){
+  const target=nextIndex.rooms.get(id)
+  const model=index.rooms.get(id)
+  const view=roomViews.get(id)
+  model.x=target.x
+  model.z=target.z
+  view.g.position.set(model.x,0,model.z)
+ }
  rebuild()
 }
 function readLayout(){
- let saved
- try{saved=JSON.parse(localStorage.getItem(layoutKey()))}catch{}
- positionRooms(saved)
+ const mode=currentMode()
+ activeMode=mode
+ let state=modeStates[mode]
+ if(!state){
+  const loaded=layoutStore.load(mode)
+  state=modeStates[mode]={
+   snapshot:loaded.snapshot,
+   canSave:loaded.canSave,
+   dirty:loaded.needsSave,
+   statusMessage:loaded.message
+  }
+ }
+ applySnapshotToScene(state.snapshot)
+ if(state.statusMessage)banner(state.statusMessage)
+ else if(edit)banner('拖动工位岛重新布局 · 每间房在自己的分区内移动')
+ else banner('')
 }
-function persist(){
- try{localStorage.setItem(layoutKey(),JSON.stringify(legacyLayout(index)))}
- catch{banner('布局已更新，本次未能保存在浏览器中',3200)}
+function persist({force=false}={}){
+ const state=modeStates[activeMode]
+ if(!state)return false
+ state.snapshot=captureLayout(studio)
+ if(!state.canSave){
+  banner(state.statusMessage||'布局存档异常，本次无法保存')
+  return false
+ }
+ if(!force&&!state.dirty)return true
+ const hadNotice=!!state.statusMessage
+ let result
+ try{
+  result=layoutStore.save(activeMode,studio)
+ }catch{
+  result={ok:false,saved:false,protected:false,reason:'write-failed',message:'布局尚未保存，请检查浏览器存储后重试'}
+ }
+ if(result.ok){
+  state.dirty=false
+  state.statusMessage=''
+  if(hadNotice)banner('布局已保存',2200)
+  return true
+ }
+ if(result.protected){
+  state.canSave=false
+  state.dirty=false
+  state.statusMessage=result.message||'布局存档异常，本次无法保存'
+  banner(state.statusMessage)
+  return false
+ }
+ state.dirty=true
+ state.statusMessage=result.message||'布局尚未保存，请检查浏览器存储后重试'
+ banner(state.statusMessage)
+ return false
 }
 function setMode(v){
  if(v&&(meeting||!settled)){banner('请先让成员回到工位，再移动房间',2600);return}
+ cancelDrag()
  edit=v;document.body.classList.toggle('edit',v)
+ if(!v)map.style.cursor=''
  $('[data-action=look]').classList.toggle('sel',!v);$('[data-action=edit]').classList.toggle('sel',v)
  $('#gather').hidden=v;$('#done').hidden=$('#backLayout').hidden=!v
  $('#hint').textContent=v?'拖动房间 · 滚轮缩放':'拖动旋转 · 滚轮缩放'
- banner(v?'拖动工位岛重新布局 · 每间房在自己的分区内移动':'')
- if(v){fit();targetZoom*=.8;eGoal=.74}else{persist();fit()}
+ const state=modeStates[activeMode]
+ if(v){
+  banner(state?.statusMessage||'拖动工位岛重新布局 · 每间房在自己的分区内移动')
+  fit();targetZoom*=.8;eGoal=.74
+ }else{
+  if(state&&!state.canSave)banner(state.statusMessage||'布局存档异常，本次无法保存')
+  else if(state?.dirty)persist()
+  else banner(state?.statusMessage||'')
+  fit()
+ }
 }
 function gather(){
  if(edit)return;closePanel();fit()
@@ -655,7 +729,19 @@ document.addEventListener('click',e=>{
  case 'day':changeLight();break
  case 'look':if(edit)setMode(false);else fit();break
  case 'edit':setMode(true);break
- case 'layout':positionRooms();setMode(true);persist();break
+ case 'layout':{
+  if(meeting||!settled){banner('请先让成员回到工位，再移动房间',2600);break}
+  cancelDrag()
+  const state=modeStates[activeMode]
+  const hadNotice=!!state.statusMessage
+  const next=defaultSnapshot(activeMode)
+  applySnapshotToScene(next)
+  state.snapshot=next
+  if(!edit)setMode(true)
+  else{fit();targetZoom*=.8;eGoal=.74}
+  if(persist({force:true})&&!hadNotice)banner('拖动工位岛重新布局 · 每间房在自己的分区内移动')
+  break
+ }
  case 'gather':gather();break
  case 'inbox':case 'team':case 'help':popup(cmd);break
  case 'close':closePanel();break
@@ -688,8 +774,16 @@ map.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*.00145))}
 map.onpointerdown=e=>{
  const x=e.clientX,y=e.clientY
  map.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[x,y])
+ if(drag||pointers.size>1){
+  if(drag?.target){
+   const changed=recordDraggedState(drag.target,drag.startRoom,true)
+   if(changed&&modeStates[activeMode]?.statusMessage)banner(modeStates[activeMode].statusMessage)
+   drag.target=null
+  }
+  if(drag){drag.moved=true;return}
+ }
  let h=hit(x,y),target=edit&&h.room&&h.room!==hubId?roomViews.get(h.room):null
- drag={x,y,sx:x,sy:y,h,target,origin:target?.g.position.clone(),start:level(x,y),pan:e.shiftKey||e.button!==0,moved:pointers.size>1}
+ drag={x,y,sx:x,sy:y,h,target,origin:target?.g.position.clone(),startRoom:target?{x:target.model.x,z:target.model.z}:null,start:level(x,y),pan:e.shiftKey||e.button!==0,moved:pointers.size>1}
 }
 map.onpointermove=e=>{
  const x=e.clientX,y=e.clientY
@@ -698,7 +792,13 @@ map.onpointermove=e=>{
  const [lx,ly]=pointers.get(e.pointerId);pointers.set(e.pointerId,[x,y])
  if(pointers.size>=2){
  let [a,b]=[...pointers.entries()].find(([id])=>id!==e.pointerId)[1]
- zoomBy(Math.hypot(x-a,y-b)/Math.max(5,Math.hypot(lx-a,ly-b)));move((x-lx)*.5,(y-ly)*.5);drag.moved=true;drag.target=null;return
+ zoomBy(Math.hypot(x-a,y-b)/Math.max(5,Math.hypot(lx-a,ly-b)));move((x-lx)*.5,(y-ly)*.5);drag.moved=true
+ if(drag.target){
+  const changed=recordDraggedState(drag.target,drag.startRoom,true)
+  if(changed&&modeStates[activeMode]?.statusMessage)banner(modeStates[activeMode].statusMessage)
+  drag.target=null
+ }
+ return
  }
  if(!drag.moved&&Math.hypot(x-drag.sx,y-drag.sy)<4)return
  drag.moved=true
@@ -712,6 +812,27 @@ map.onpointermove=e=>{
  }else if(edit)move(x-lx,y-ly)
  else{aGoal-=(x-lx)*.007;eGoal=clamp(eGoal+(y-ly)*.005,.14,1.38)}
 }
+function recordDraggedState(target,startRoom,notifyUnsaved=false){
+ const state=modeStates[activeMode]
+ if(!state||!target||!startRoom)return false
+ const changed=target.model.x!==startRoom.x||target.model.z!==startRoom.z
+ state.snapshot=captureLayout(studio)
+ if(!changed)return false
+ state.dirty=true
+ if(notifyUnsaved&&state.canSave&&!state.statusMessage){
+  state.statusMessage='当前视口布局尚未保存，完成布置或再次调整后将保存'
+ }
+ return true
+}
+function cancelDrag(){
+ if(!drag&&!pointers.size)return
+ if(drag?.target)recordDraggedState(drag.target,drag.startRoom,true)
+ for(const pointerId of pointers.keys()){
+  try{if(map.hasPointerCapture?.(pointerId))map.releasePointerCapture(pointerId)}catch{}
+ }
+ pointers.clear()
+ drag=null;hover=null;map.style.cursor=edit?'move':''
+}
 function release(e){
  pointers.delete(e.pointerId)
  if(!drag||pointers.size)return
@@ -721,7 +842,14 @@ function release(e){
  else if(h.room!=null)inspect(h.room,false)
  else closePanel()
  }
- if(drag.target)persist()
+ if(drag.target){
+  const changed=recordDraggedState(drag.target,drag.startRoom,e.type!=='pointerup')
+  const state=modeStates[activeMode]
+  if(changed){
+   if(e.type==='pointerup'&&state?.canSave)persist()
+   else if(state?.statusMessage)banner(state.statusMessage)
+  }
+ }
  drag=null;hover=null;map.style.cursor=''
 }
 map.onpointerup=map.onpointercancel=release
