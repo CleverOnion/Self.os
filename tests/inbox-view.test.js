@@ -16,12 +16,23 @@ function openInbox(getStorage) {
   const form = new EventTarget()
   form.elements = { idea: draft }
   const message = { textContent: '' }
+  function element() {
+    return Object.assign(new EventTarget(), {
+      setAttribute(name, value) { this[name] = String(value) },
+      focus() { this.focused = true },
+      append(child) { this.lastChild = child },
+      click() { this.dispatchEvent(new Event('click')) }
+    })
+  }
+  const filters = ['pending', 'archived'].map(value => Object.assign(element(), { value }))
   const list = {
     ownerDocument: {
-      createElement: () => ({
-        set textContent(value) { this.firstChild = { textContent: value } },
-        append(child) { this.lastChild = child }
-      })
+      querySelectorAll: () => filters,
+      createElement() {
+        return Object.defineProperty(element(), 'textContent', {
+          set(value) { this.firstChild = { textContent: value } }
+        })
+      }
     },
     replaceChildren(...rows) { this.rows = rows },
     texts() { return this.rows.map(row => row.firstChild.textContent) }
@@ -33,7 +44,7 @@ function openInbox(getStorage) {
     form.dispatchEvent(event)
     assert.ok(event.defaultPrevented)
   }
-  return { draft, list, message, submit, refresh }
+  return { draft, list, message, submit, refresh, filters }
 }
 
 test('保存后清空草稿，重新打开仍按原文展示多行和特殊字符，最新在前', () => {
@@ -89,4 +100,44 @@ test('浏览器拒绝访问本地存储时提示读取失败，提交后仍保�
   view.submit()
   assert.equal(view.draft.value, '草稿')
   assert.match(view.message.textContent, /未能保存|保存失败/)
+})
+
+test('归档与恢复可切换列表，重新打开默认待处理，操作保留草稿', () => {
+  const storage = memoryStorage()
+  const view = openInbox(() => storage)
+  const [pending, archived] = view.filters
+  view.draft.value = '可找回'
+  view.submit()
+  view.draft.value = '未保存'
+  assert.equal(pending['aria-pressed'], 'true')
+  view.list.rows[0].lastChild.lastChild.click()
+  assert.deepEqual(view.list.texts(), [])
+  assert.ok(pending.focused)
+  archived.click()
+  assert.deepEqual(view.list.texts(), ['可找回'])
+  assert.match(view.list.rows[0].lastChild.firstChild.textContent, /已归档/)
+  view.refresh()
+  assert.deepEqual(view.list.texts(), [])
+  archived.click()
+  view.list.rows[0].lastChild.lastChild.click()
+  assert.deepEqual(view.list.texts(), [])
+  pending.click()
+  assert.deepEqual(view.list.texts(), ['可找回'])
+  assert.equal(view.draft.value, '未保存')
+})
+
+test('归档写入失败时保留可重试的按钮和当前条目', () => {
+  const storage = memoryStorage()
+  const view = openInbox(() => storage)
+  view.draft.value = '不能丢失'
+  view.submit()
+  const write = storage.setItem
+  storage.setItem = () => { throw new Error('拒绝写入') }
+  const button = view.list.rows[0].lastChild.lastChild
+  button.click()
+  assert.match(view.message.textContent, /归档失败/)
+  assert.deepEqual(view.list.texts(), ['不能丢失'])
+  storage.setItem = write
+  button.click()
+  assert.deepEqual(view.list.texts(), [])
 })

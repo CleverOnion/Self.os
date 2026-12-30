@@ -39,7 +39,13 @@ h2{font-size:24px;letter-spacing:-.7px;margin:0 0 16px}p{color:var(--faint);font
 #idea-message:empty{display:none}
 #idea-list{list-style:none;margin:0;padding:0;user-select:text}
 #idea-list li{border-top:1px solid var(--stroke);padding:14px 0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:15px}
-#idea-list small{display:block;margin-top:6px}
+#idea-filters{display:flex;gap:4px;margin:20px 0 12px;padding:4px;border-radius:16px;background:var(--paper);border:1px solid var(--stroke)}
+#idea-filters button{flex:1;min-height:34px;font-size:14px;border-radius:12px;color:var(--faint)}
+#idea-filters button[aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:var(--shade)}
+#idea-list small{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px;white-space:normal;font-size:12px}
+#idea-list button{flex:none;min-height:34px;padding:0 13px;border:1px solid var(--stroke);border-radius:18px;font-size:13px;color:var(--ink)}
+#idea-list button:hover,#idea-filters button:hover{background:var(--stroke)}
+@media(max-width:390px){dialog:has(#inbox:not([hidden])){padding:22px 18px}#idea-list button{min-height:40px}}
 @media(max-width:1060px){header b,header .sep,.info span{display:none}}
 @media(max-width:850px){.tools{gap:8px}.tools button{padding:0 11px}}
 @media(max-width:760px){

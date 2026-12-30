@@ -29,6 +29,10 @@
     <textarea name="idea" aria-label="新想法" placeholder="写下一个想法…" rows="3"></textarea>
     <div><small>仅保存在当前浏览器</small><button type="submit" class="cta">保存想法</button></div>
   </form>
+  <div id="idea-filters" role="group" aria-label="筛选想法">
+    <button type="button" value="pending" aria-pressed="true" aria-controls="idea-list">待处理</button>
+    <button type="button" value="archived" aria-pressed="false" aria-controls="idea-list">已归档</button>
+  </div>
   <p id="idea-message" role="status"></p>
   <ul id="idea-list" aria-label="已保存的想法"></ul>
 </section>

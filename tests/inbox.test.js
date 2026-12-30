@@ -58,6 +58,39 @@ test('写入失败时向调用方报错，列表与存储均保持原样', () =>
   assert.equal(storage.getItem(key), original)
 })
 
+test('同文不同 ID 按单条归档，重载和新增后仍能按原顺序恢复', () => {
+  const storage = memoryStorage()
+  const inbox = createInbox(storage)
+  const first = inbox.add('同一想法')
+  const second = inbox.add('同一想法')
+  inbox.archive(first.id)
+  const reopened = createInbox(storage)
+  assert.deepEqual(reopened.list(), [second])
+  assert.deepEqual(reopened.list('archived'), [{ ...first, status: 'archived' }])
+  const third = reopened.add('后来新增')
+  createInbox(storage).restore(first.id)
+  assert.deepEqual(inbox.list(), [third, second, first])
+  assert.deepEqual(inbox.list('archived'), [])
+})
+
+test('未知 ID、未知状态和写入失败不会改写已有条目', () => {
+  const storage = memoryStorage()
+  const inbox = createInbox(storage)
+  const item = inbox.add('原文')
+  const original = storage.getItem(key)
+  assert.throws(() => inbox.archive('不存在'), /找不到/)
+  assert.throws(() => inbox.restore('不存在'), /找不到/)
+  assert.equal(storage.getItem(key), original)
+  const invalid = JSON.stringify([{ ...item, status: 'other' }])
+  storage.setItem(key, invalid)
+  assert.throws(() => inbox.archive(item.id), /损坏/)
+  assert.equal(storage.getItem(key), invalid)
+  storage.setItem(key, original)
+  storage.setItem = () => { throw new Error('空间不足') }
+  assert.throws(() => inbox.archive(item.id), /空间不足/)
+  assert.equal(storage.getItem(key), original)
+})
+
 for (const raw of ['{', '', 'null', '{}', '[null]', '[{"text":"缺少字段"}]']) {
   test(`损坏数据 ${JSON.stringify(raw)} 读取和新增均报错且不覆盖原值`, () => {
     const storage = memoryStorage()
