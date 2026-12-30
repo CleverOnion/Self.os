@@ -352,8 +352,13 @@ test('syncWorld moves settled agents with moved rooms, replans moving agents, an
   roomDeletedWorld.objects = roomDeletedWorld.objects.filter(o => o.roomId !== 'room-custom-1')
   director.syncWorld(roomDeletedWorld)
 
-  assert.equal(director.getAgent('agent-pudding').targetRoomId, 'room-research')
-  assert.equal(director.getAgent('agent-pudding').targetObjectId, null)
+  const puddingAfterDelete = director.getAgent('agent-pudding')
+  const deletedHub = roomDeletedWorld.rooms.find(r => r.theme === 'meeting')
+  assert.notEqual(puddingAfterDelete.currentRoomId, 'room-custom-1')
+  assert.equal(puddingAfterDelete.currentRoomId, deletedHub.id)
+  assert.ok(Math.abs(dist(puddingAfterDelete, deletedHub) - HUB_WALK_RADIUS) < EPS)
+  assert.equal(puddingAfterDelete.targetRoomId, 'room-research')
+  assert.equal(puddingAfterDelete.targetObjectId, null)
   advanceUntilSettled(director)
   assert.equal(director.getAgent('agent-pudding').state, AGENT_STATES.WORKING)
   assert.equal(director.getAgent('agent-pudding').currentRoomId, 'room-research')
@@ -399,4 +404,51 @@ test('invalid arguments throw in pure functions and fail safely in director with
   assert.equal(director.isSettled(), true)
   assert.equal(director.listAgents().length, 6)
   assert.equal(JSON.stringify(world), before)
+})
+
+test('meeting interrupted on the lab bridge returns via the ring without cutting across the table', () => {
+  const d = createAgentDirector(createWorld())
+  const id = 'agent-yaya'
+  d.dispatchToRoom(id, 'room-lab')
+  d.step(5.05)
+  d.gatherMeeting()
+  let minRadius = Infinity
+  for (let i = 0; i < 1000 && d.getAgent(id).moving; i++) {
+    d.step(.01)
+    const { x, z } = d.getAgent(id)
+    minRadius = Math.min(minRadius, Math.hypot(x, z))
+  }
+  assert.ok(minRadius >= 1.5, 'minimum radius ' + minRadius)
+  assert.equal(d.getAgent(id).state, AGENT_STATES.MEETING)
+})
+
+test('invalid targets give friendly messages and meeting blocks individual recall', () => {
+  const d = createAgentDirector(createWorld())
+  assert.match(d.dispatchToRoom('agent-yaya', 'missing').message, /房间/)
+  assert.match(d.dispatchToObject('agent-yaya', 'missing').message, /物件/)
+  d.gatherMeeting()
+  assert.equal(d.recallAgent('agent-yaya').ok, false)
+  assert.equal(d.getAgent('agent-yaya').destination.kind, 'meeting')
+})
+
+test('room and object visits reserve the stop until recalled and only workers volunteer', () => {
+  for (const [method, target] of [['dispatchToRoom', 'room-custom-1'], ['dispatchToObject', 'obj-custom-1']]) {
+    const d = createAgentDirector(makeWorldWithWorkshop())
+    assert.ok(d[method]('agent-yaya', target).ok)
+    assert.equal(d[method]('agent-pudding', target).ok, false)
+    advanceUntilSettled(d)
+    assert.equal(d[method]('agent-pudding', target).ok, false)
+    assert.notEqual(d.pickVisitorAgent('room-dev'), 'agent-yaya')
+    d.recallAgent('agent-yaya')
+    assert.ok(d[method]('agent-pudding', target).ok)
+  }
+})
+
+test('individual arrivals are reported before the whole group settles', () => {
+  const d = createAgentDirector(createWorld())
+  d.dispatchToRoom('agent-yaya', 'room-lab')
+  const trip = d.dispatchToRoom('agent-pudding', 'room-design')
+  assert.deepEqual(d.step(trip.path.duration), ['agent-pudding'])
+  assert.equal(d.isSettled(), false)
+  assert.match(d.getAgent('agent-pudding').statusText, /正在查看/)
 })

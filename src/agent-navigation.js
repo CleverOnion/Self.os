@@ -346,7 +346,8 @@ export function planAgentPath(world, agentId, destination, fromPose = null) {
   const { targetRoomId, targetObjectId, targetState, targetPoint, endYaw } = resolved
 
   const rawPoints = []
-  if (startRoomId === targetRoomId) {
+  // A bridge or ring position also resolves to the hub. Approach seats radially.
+  if (startRoomId === targetRoomId && startRoomId !== hub.id) {
     rawPoints.push(startPoint, targetPoint)
   } else {
     const srcEntry = startRoomId !== hub.id
@@ -535,6 +536,17 @@ export function createAgentDirector(initialWorld) {
     return meeting
   }
 
+  function pickVisitorAgent(roomId, objectId = null) {
+    if (meeting) return null
+    let first = null
+    for (const rec of records.values()) {
+      if (rec.state !== AGENT_STATES.WORKING || (!objectId && rec.currentRoomId === roomId)) continue
+      if (rec.agentId === 'agent-yaya') return rec.agentId
+      first ??= rec.agentId
+    }
+    return first
+  }
+
   function dispatch(agentId, destination) {
     if (meeting) {
       return { ok: false, message: '会议进行中，请先结束会议再派遣成员' }
@@ -542,12 +554,22 @@ export function createAgentDirector(initialWorld) {
     if (typeof agentId !== 'string' || !records.has(agentId)) {
       return { ok: false, message: '未找到指定成员' }
     }
+    if (!isDestinationValid(currentIndex, destination)) {
+      return { ok: false, message: destination.kind === 'room' ? '无法访问该房间' : '无法查看该物件' }
+    }
+    for (const other of records.values()) {
+      if (other.destination.kind !== destination.kind) continue
+      const sameStop = destination.kind === 'room'
+        ? other.targetRoomId === destination.roomId
+        : other.targetObjectId === destination.objectId
+      if (sameStop) return { ok: false, message: '已有成员正在前往或查看该目标' }
+    }
     const rec = records.get(agentId)
     try {
       const path = assignPath(rec, destination, 0)
       return { ok: true, agent: snapshotRecord(rec), path: clonePath(path) }
-    } catch (err) {
-      return { ok: false, message: err.message }
+    } catch {
+      return { ok: false, message: '无法规划路线，请重新选择目标' }
     }
   }
 
@@ -560,6 +582,7 @@ export function createAgentDirector(initialWorld) {
   }
 
   function recallAgent(agentId) {
+    if (meeting) return { ok: false, message: '会议进行中，请先结束会议再召回成员' }
     if (typeof agentId !== 'string' || !records.has(agentId)) {
       return { ok: false, message: '未找到指定成员' }
     }
@@ -593,7 +616,8 @@ export function createAgentDirector(initialWorld) {
   }
 
   function step(dt) {
-    if (!Number.isFinite(dt) || dt <= 0) return
+    const arrivals = []
+    if (!Number.isFinite(dt) || dt <= 0) return arrivals
     for (const rec of records.values()) {
       if (rec.state !== AGENT_STATES.WALKING || !rec.path) continue
 
@@ -625,6 +649,7 @@ export function createAgentDirector(initialWorld) {
         rec.delay = 0
         rec.elapsed = 0
         rec.statusText = describeStatus(currentIndex, agent, rec.destination, false)
+        arrivals.push(rec.agentId)
         continue
       }
 
@@ -635,6 +660,7 @@ export function createAgentDirector(initialWorld) {
       const alpha = Math.min(1, moveDt * TURN_RATE)
       rec.yaw = normalizeAngle(rec.yaw + diff * alpha)
     }
+    return arrivals
   }
 
   function syncWorld(nextWorld) {
@@ -647,8 +673,14 @@ export function createAgentDirector(initialWorld) {
       const agent = currentIndex.agents.get(rec.agentId)
       if (!agent) continue
 
+      const currentRoomExists = currentIndex.rooms.has(rec.currentRoomId)
+      if (!currentRoomExists) {
+        Object.assign(rec, hubRingPointAlong(currentIndex.hub, rec))
+        rec.currentRoomId = currentIndex.hub.id
+      }
+
       if (!isDestinationValid(currentIndex, rec.destination)) {
-        const safeFromRoom = currentIndex.rooms.has(rec.currentRoomId)
+        const safeFromRoom = currentRoomExists
           ? inferRoomIdForPose(currentIndex, rec.x, rec.z)
           : currentIndex.hub.id
         assignPath(rec, { kind: 'home' }, 0, safeFromRoom)
@@ -678,6 +710,7 @@ export function createAgentDirector(initialWorld) {
     listAgents,
     isSettled,
     isMeeting,
+    pickVisitorAgent,
     dispatchToRoom,
     dispatchToObject,
     recallAgent,

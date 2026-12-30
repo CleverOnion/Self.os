@@ -14,6 +14,7 @@ import {createBuildSession} from './world-builder.js'
 import {createCustomWorldStore} from './custom-world-store.js'
 import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './studio-finish.js'
 import {roomLayoutSpec, bridgeRenderPlan} from './room-builder.js'
+import {AGENT_STATES, createAgentDirector} from './agent-navigation.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -142,8 +143,9 @@ if(!previewMode){
 let index=indexWorld(studio)
 const hubId=index.hub.id
 const buildSession=createBuildSession(studio)
+const agentDirector=createAgentDirector(studio)
 const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
-const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), objectViews=new Map(), paths=new Map()
+const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), objectViews=new Map()
 const rooms=[],bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
 let night=false
 let seed=329;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
@@ -682,7 +684,7 @@ rooms.push(hubView)
 attachRoomLight(hubView)
 attachRoomTag(hubView)
 for(const model of studio.rooms)if(extraRoomIds.has(model.id))mountRoom(model)
-let bridgeLayer=group(scene),meeting=false,edit=false,selected=null,selectedObject=null,meetingTime=0,clock=0
+let bridgeLayer=group(scene),meeting=false,edit=false,selected=null,selectedObject=null,clock=0,arrivalKind=null,lastDispatchAgentId=null
 const eyeMat=new T.MeshBasicMaterial({color:0xd1ffff})
 function buildBot(agent,i){
  const {id,color:c}=agent,station=index.stations.get(agent.stationId)
@@ -725,24 +727,28 @@ function buildBot(agent,i){
  ball(torso,white,0,.496,.244,.034)
  const shade=shadow(g,0,.018,.04,1.12,.78,.7)
  g.traverse(o=>{if(o.isMesh)o.castShadow=false})
- const robot={agent,station,i,g,head,torso,arms,legs,eyes,shade,f:0}
+ const initPose=agentDirector.getAgent(id)
+ if(initPose){g.position.set(initPose.x,0,initPose.z);g.rotation.y=initPose.yaw}
+ const robot={agent,station,i,g,head,torso,arms,legs,eyes,shade}
  botViews.set(id,robot)
  bots.push(robot)
 }
 studio.agents.forEach(buildBot)
-function world(id,x,z){return roomViews.get(id).g.localToWorld(V(x,0,z))}
+function syncDirector(){
+ try{
+  if(validateWorldLayout(studio).valid)agentDirector.syncWorld(studio)
+ }catch{}
+}
+const isAgentsBusy=()=>agentDirector.isMeeting()||!agentDirector.isSettled()
 function rebuild(){
  render.shadowMap.needsUpdate=true;
  bridgeLayer.traverse(o=>{if(o.isMesh&&(o.material===standard||o.material===bulbs))o.geometry.dispose()})
  scene.remove(bridgeLayer);bridgeLayer=group(scene)
- paths.clear()
  for(const bridge of studio.bridges){
   const {fromId}=bridge
   const roomModel=index.rooms.get(fromId)
   const plan=bridgeRenderPlan(roomModel,index.hub)
   const {len,angle,mid,plankCount}=plan
-  const gate=V(plan.worldGate.x,0,plan.worldGate.z)
-  const end=V(plan.hubEnd.x,0,plan.hubEnd.z)
   const p=group(bridgeLayer,mid.x,0,mid.z,angle)
   for(let k=0;k<plankCount;k++){
    let z=(len+.16)*((k+.5)/plankCount-.5)
@@ -757,51 +763,63 @@ function rebuild(){
    }
    box(p,light,v*.493,.211,0,.075,.075,Math.max(.2,len-.12))
   }
-  paths.set(fromId,{gate,end,approach:world(fromId,plan.approach.x,plan.approach.z)})
  }
  batch(bridgeLayer)
- for(let b of bots){
-  const {station,agent}=b, {roomId}=station, x=station.x+station.standX, a=agent.seat
-  const r=roomViews.get(roomId), pa=paths.get(roomId)
-  const start=world(roomId,x,station.z+station.standZ),lane=world(roomId,x,1.06),target=V(1.51*sin(a),0,1.51*cos(a))
-  const near=pa.end.clone().multiplyScalar(.891)
-  let bend=near.clone().add(target).normalize().multiplyScalar(2.05)
-  const points=[start,lane,pa.approach,pa.gate,pa.end,near,bend,target]
-  b.route=new T.CatmullRomCurve3(points);b.duration=b.route.getLength()/2.8
-  b.startAngle=r.g.rotation.y+station.yaw;b.endAngle=Math.atan2(-target.x,-target.z)
- }
+ syncDirector()
 }
 
 function animateBots(t,dt){
- let arrived=true
+ const arrivals=agentDirector.step(dt)
+ if(selected&&arrivals.includes(selected))refreshOpenInspector()
+ const snapshots=agentDirector.listAgents()
+ const byId=new Map(snapshots.map(s=>[s.agentId,s]))
  for(let b of bots){
   const {i,g,head,arms,legs,torso,eyes}=b
-  const before=b.f
-  if(t-meetingTime>(meeting?b.agent.delay:.56-b.agent.delay))b.f=T.MathUtils.clamp(b.f+(meeting?1:-1)*dt/b.duration,0,1)
-  let walk=b.f!==before&&b.f>0&&b.f<1
-  if(b.f!==(meeting?1:0))arrived=false
-  let wave=sin(t*2.45+i*2.1),stride=sin(t*12+i)
-  g.position.copy(b.route.getPointAt(b.f))
-  const seated=b.f===1
-  let yaw=b.f>.5?b.endAngle:b.startAngle
-  if(walk){let tan=b.route.getTangentAt(b.f);yaw=Math.atan2(tan.x,tan.z)+(meeting?0:pi)}
-  else yaw+=.11*wave
-  if(selected===b.agent.id&&!walk)yaw=angle;g.rotation.y+=Math.atan2(sin(yaw-g.rotation.y),cos(yaw-g.rotation.y))*Math.min(1,dt*12)
-  torso.position.y=seated?.184:walk?.068*Math.abs(stride):.016*wave
-  head.rotation.z=walk?stride*.072:wave*.056
-  head.rotation.y=.19*sin(t*1.25+i*2.9)
-  head.rotation.x=.071*sin(t*1.64+i*.73)
+  const snap=byId.get(b.agent.id)
+  if(!snap)continue
+  const walk=snap.state===AGENT_STATES.WALKING
+  const seated=snap.state===AGENT_STATES.MEETING
+  const inspecting=snap.state===AGENT_STATES.INSPECTING
+  const wave=sin(t*2.45+i*2.1),stride=sin(t*12+i),inspectPhase=sin(t*1.85+i*1.7)
+  // Move the camera target by the same delta, preserving manual pan and panel offsets.
+  if(selected===b.agent.id){
+   goal.x+=snap.x-g.position.x
+   goal.z+=snap.z-g.position.z
+  }
+  g.position.set(snap.x,0,snap.z)
+  let yaw=snap.yaw+(walk?0:inspecting?.05*inspectPhase:.11*wave)
+  if(selected===b.agent.id&&!walk)yaw=angle
+  g.rotation.y+=Math.atan2(sin(yaw-g.rotation.y),cos(yaw-g.rotation.y))*Math.min(1,dt*12)
+  torso.position.y=seated?.184:walk?.068*Math.abs(stride):inspecting?.028+.018*Math.abs(inspectPhase):.016*wave
+  torso.rotation.x=inspecting?.14+.045*sin(t*2.1+i):walk?.06:0
+  head.rotation.z=walk?stride*.072:inspecting?.085*sin(t*1.4+i):wave*.056
+  head.rotation.y=inspecting?.42*inspectPhase:.19*sin(t*1.25+i*2.9)
+  head.rotation.x=inspecting?-.09+.14*sin(t*3.1+i):.071*sin(t*1.64+i*.73)
   for(let j=0;j<2;j++){
    eyes[j].scale.y=(t+i*.73)%3.745<.108?.011:.105
    let sign=j?1:-1,hand=selected===b.agent.id&&j===0
-   arms[j].rotation.z=sign*(hand?2.46+.33*sin(8*t):.21+.16*wave)
-   arms[j].rotation.x=hand?0:walk?.67*sign*stride:seated?-1.15:-.35-.26*cos(t*2+i+j)
+   if(hand){
+    arms[j].rotation.z=sign*(2.46+.33*sin(8*t))
+    arms[j].rotation.x=0
+   }else if(walk){
+    arms[j].rotation.z=sign*(.21+.16*wave)
+    arms[j].rotation.x=.67*sign*stride
+   }else if(seated){
+    arms[j].rotation.z=sign*(.21+.16*wave)
+    arms[j].rotation.x=-1.15
+   }else if(inspecting){
+    arms[j].rotation.z=j===1?sign*(.48+.12*sin(t*2.6+i)):sign*(.18+.08*wave)
+    arms[j].rotation.x=j===1?-.95+.18*sin(t*2.4+i):-.22-.08*cos(t*1.8+i)
+   }else{
+    arms[j].rotation.z=sign*(.21+.16*wave)
+    arms[j].rotation.x=-.35-.26*cos(t*2+i+j)
+   }
    legs[j].rotation.x=walk?-.73*sign*stride:seated?-1.27:0
    legs[j].position.y=seated?.54:.31
   }
   b.shade.visible=!seated
  }
- return arrived
+ return agentDirector.isSettled()
 }
 rebuild()
 const icons={orbit:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M2 12h20M12 2c-6 7-6 13 0 20 6-7 6-13 0-20',move:'M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3M9 19l3 3 3-3M19 9l3 3-3 3',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',moon:'M20 15a9 9 0 0 1-11-11A9 9 0 1 0 20 15Z',team:'M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M1 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 0 4 5',minus:'M5 12h14',plus:'M5 12h14M12 5v14',focus:'M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5',help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.2',bell:'M4 17q2-3 2-8a6 6 0 0 1 12 0q0 5 2 8zM10 20q2 3 4 0M12 1v2M2 9l1-4M22 9l-1-4'}
@@ -909,6 +927,7 @@ function syncWorldViews(nextWorld){
  if(selectedObject&&!objectViews.has(selectedObject))closePanel()
  if(focus&&!roomViews.has(focus))closePanel()
  rebuild()
+ settled=agentDirector.isSettled()
  applyLighting()
  updateBuildControls()
 }
@@ -1106,7 +1125,7 @@ function persist({force=false}={}){
  return false
 }
 function setMode(v){
- if(v&&(meeting||!settled)){banner(BUILD_BUSY_NOTICE,2600);return}
+ if(v&&isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);return}
  cancelDrag()
  edit=v;document.body.classList.toggle('edit',v)
  if(!v)map.style.cursor=''
@@ -1128,7 +1147,16 @@ function setMode(v){
 }
 function gather(){
  if(edit)return;closePanel();fit()
- meeting=!meeting;meetingTime=clock;settled=false
+ if(agentDirector.isMeeting()){
+  agentDirector.dismissMeeting()
+  arrivalKind='dismiss'
+ }else{
+  agentDirector.gatherMeeting()
+  arrivalKind='meeting'
+ }
+ meeting=agentDirector.isMeeting()
+ settled=agentDirector.isSettled()
+ lastDispatchAgentId=null
  $('#gather').innerHTML=icon(meeting?'team':'bell')+(meeting?'返回工位':'召集开会')
  banner(meeting?'正在前往会议室…':'正在返回各自的工位…')
 }
@@ -1190,15 +1218,12 @@ function objectBindingSummary(objectId,binding){
  }
  return {appSpec,detail}
 }
-function inspectObject(objectId){
- if(edit)return
+function renderObjectInspector(objectId){
  const view=objectViews.get(objectId)
- if(!view)return
- closePanel()
- const {spec,item,roomId,g}=view
+ if(!view)return null
+ const {spec,item,roomId}=view
  const model=index.rooms.get(roomId)
- if(!model)return
- selected=null;selectedObject=objectId;focus=roomId
+ if(!model)return null
  const catLabel=CATEGORY_LABEL[spec.category]??spec.category
  const desc=spec.description||'可复用的模块化'+catLabel+'，支持随房间一起自由布置。'
  const bindingInfo=objectBindingSummary(objectId,resolveObjectBinding(item))
@@ -1208,8 +1233,24 @@ function inspectObject(objectId){
  const openAppBtn=bindingInfo
   ?'<button class="cta" data-action="open-app:'+htmlText(objectId)+'">'+htmlText(bindingInfo.appSpec.cta)+'</button>'
   :''
+ const visitBtn=isCatalogAsset(spec.kind)
+  ?'<button class="cta'+(openAppBtn?' ghost':'')+'" data-action="visit-object:'+htmlText(objectId)+'">派成员来查看</button>'
+  :''
  const removeBtn=isCatalogAsset(spec.kind)?'<button class="cta danger" data-action="remove-object:'+htmlText(objectId)+'">移除物件</button>':''
- $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p>'+bindingCard+'<div class="inspector-actions">'+openAppBtn+'<button class="cta'+(openAppBtn?' ghost':'')+'" data-action="room:'+roomId+'">查看房间</button>'+removeBtn+'</div>'
+ const roomBtnCls=openAppBtn||visitBtn?' ghost':''
+ $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p>'+bindingCard+'<div class="inspector-actions">'+openAppBtn+visitBtn+'<button class="cta'+roomBtnCls+'" data-action="room:'+roomId+'">查看房间</button>'+removeBtn+'</div>'
+ return {view,model}
+}
+function inspectObject(objectId){
+ if(edit)return
+ const view=objectViews.get(objectId)
+ if(!view)return
+ closePanel()
+ const {spec,roomId,g}=view
+ const model=index.rooms.get(roomId)
+ if(!model)return
+ selected=null;selectedObject=objectId;focus=roomId
+ renderObjectInspector(objectId)
  $('#inspector').hidden=false
  g.updateWorldMatrix(true,false)
  const pos=g.getWorldPosition(V())
@@ -1221,30 +1262,95 @@ function inspectObject(objectId){
  goal.x+=offset*cos(aGoal);goal.z-=offset*sin(aGoal)
  if(mobile())goal.y-=Math.min(2.45,103/(scale*targetZoom))
 }
-function inspect(id,isBot){
- if(edit)return
- const view=isBot?botViews.get(id):roomViews.get(id)
- if(!view)return
- closePanel()
- const target=view.g, roomId=isBot?(meeting?hubId:view.station.roomId):id
+function botCurrentRoomId(botId){
+ const view=botViews.get(botId)
+ if(!view)return null
+ const snap=agentDirector.getAgent(botId)
+ if(snap&&index.rooms.has(snap.currentRoomId))return snap.currentRoomId
+ return agentDirector.isMeeting()?hubId:view.station.roomId
+}
+function renderBotInspector(id){
+ const view=botViews.get(id)
+ if(!view)return null
+ const agent=view.agent
+ const snap=agentDirector.getAgent(id)
+ const roomId=botCurrentRoomId(id)
  const model=index.rooms.get(roomId)
- selected=isBot?id:null;focus=isBot?null:id
+ const isMeetingNow=agentDirector.isMeeting()
+ const stateText=snap?.statusText??agent.task
+ const awayFromHome=!!snap&&(snap.destination?.kind!=='home'||snap.currentRoomId!==view.station.roomId||snap.state===AGENT_STATES.INSPECTING||snap.moving)
+ const recallBtn=awayFromHome&&!isMeetingNow
+  ?'<button class="cta ghost" data-action="recall-bot:'+htmlText(id)+'">回到工位</button>'
+  :''
+ const targetRooms=studio.rooms.filter(r=>r.id!==hubId&&r.id!==snap?.currentRoomId)
+ const dispatchSection=targetRooms.length
+  ?'<div class="dispatch-section"><small>派去查看</small><div class="dispatch-row">'+targetRooms.map(r=>
+   '<button type="button" data-action="send-bot:'+htmlText(id)+':'+htmlText(r.id)+'"'+(isMeetingNow?' disabled title="会议进行中"':'')+'>'+htmlText(roomName(r))+'</button>'
+  ).join('')+'</div></div>'
+  :''
+ $('#details').innerHTML='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(stateText)+'</div><div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
+ return {view,model,roomId}
+}
+function renderRoomInspector(id){
+ const view=roomViews.get(id)
+ if(!view)return null
+ const model=index.rooms.get(id)
+ if(!model)return null
  let html
- if(isBot){
-  const agent=view.agent
-  const state=settled?(meeting?'讨论中 · 分享创作方案':agent.task):'正在路上…'
-  html='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(state)+'</div><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'
+ if(id===hubId){
+  html='<h2>'+htmlText(roomName(model))+'</h2><p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(agentDirector.isMeeting()?'返回工位':'召集开会')+'</button>'
  }else{
   const list=buttonList(id)
   const objList=objectButtonList(id)
   const empty=model.theme==='workshop'
    ?'<p>自定义工坊 · 暂无常驻成员</p>'
    :'<p>当前房间暂无常驻成员</p>'
-  const removeRoomBtn=!BUILT_IN_ROOM_IDS.has(id)?'<div class="inspector-actions"><button class="cta danger" data-action="remove-room:'+htmlText(id)+'">移除工坊</button></div>':''
-  html='<h2>'+htmlText(roomName(model))+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':((list||empty)+objList+removeRoomBtn))
+  const removeRoomBtn=!BUILT_IN_ROOM_IDS.has(id)?'<button class="cta danger" data-action="remove-room:'+htmlText(id)+'">移除工坊</button>':''
+  const actionRow='<div class="inspector-actions"><button class="cta" data-action="visit-room:'+htmlText(id)+'">派成员来查看</button>'+removeRoomBtn+'</div>'
+  html='<h2>'+htmlText(roomName(model))+'</h2>'+(list||empty)+objList+actionRow
  }
- $('#details').innerHTML=html;$('#inspector').hidden=false
- aGoal=Math.round(aGoal/tau)*tau+(meeting?0:model.yaw*.67);eGoal=isBot?.41:.53
+ $('#details').innerHTML=html
+ return {view,model,roomId:id}
+}
+function refreshOpenInspector(){
+ if($('#inspector').hidden)return
+ if(selected)renderBotInspector(selected)
+ else if(selectedObject)renderObjectInspector(selectedObject)
+ else if(focus)renderRoomInspector(focus)
+}
+function dispatchMemberToRoom(agentId,roomId){
+ const botView=botViews.get(agentId)
+ const roomModel=index.rooms.get(roomId)
+ if(!botView||!roomModel){banner('未找到指定成员或房间');return}
+ const res=agentDirector.dispatchToRoom(agentId,roomId)
+ if(!res.ok){banner(res.message,2600);return}
+ settled=false;arrivalKind='dispatch';lastDispatchAgentId=agentId
+ banner('正在派 '+botView.agent.name+' 前往「'+roomName(roomModel)+'」…')
+ refreshOpenInspector()
+}
+function dispatchMemberToObject(agentId,objectId){
+ const botView=botViews.get(agentId)
+ const objView=objectViews.get(objectId)
+ if(!botView||!objView){banner('未找到指定成员或物件');return}
+ const roomModel=index.rooms.get(objView.roomId)
+ const res=agentDirector.dispatchToObject(agentId,objectId)
+ if(!res.ok){banner(res.message,2600);return}
+ settled=false;arrivalKind='dispatch';lastDispatchAgentId=agentId
+ banner('正在派 '+botView.agent.name+' 前往「'+roomName(roomModel)+'」的'+objView.spec.label+'…')
+ refreshOpenInspector()
+}
+function inspect(id,isBot){
+ if(edit)return
+ const view=isBot?botViews.get(id):roomViews.get(id)
+ if(!view)return
+ closePanel()
+ selected=isBot?id:null;focus=isBot?null:id
+ const info=isBot?renderBotInspector(id):renderRoomInspector(id)
+ if(!info)return
+ const {model}=info
+ const target=view.g
+ $('#inspector').hidden=false
+ aGoal=Math.round(aGoal/tau)*tau+(agentDirector.isMeeting()?0:model.yaw*.67);eGoal=isBot?.41:.53
  targetZoom=Math.min(4.5,(W-(mobile()?32:345))/(scale*(isBot?5.2:7.6)),(H-(mobile()?375:160))/(scale*(isBot?3.2:5.8)))
  targetZoom=Math.max(1,targetZoom)
  goal.copy(target.position);goal.y=isBot?.91:1.09
@@ -1340,8 +1446,46 @@ document.addEventListener('click',e=>{
  if(cmd.startsWith('object:'))inspectObject(cmd.slice(7))
  if(cmd.startsWith('open-app:')){openObjectApp(cmd.slice(9));return}
  if(cmd.startsWith('room:'))inspect(cmd.slice(5),false)
+ if(cmd.startsWith('recall-bot:')){
+  const agentId=cmd.slice(11)
+  const botView=botViews.get(agentId)
+  if(!botView){banner('未找到指定成员');return}
+  const res=agentDirector.recallAgent(agentId)
+  if(!res.ok){banner(res.message,2600);return}
+  meeting=agentDirector.isMeeting()
+  settled=false;arrivalKind='recall';lastDispatchAgentId=agentId
+  $('#gather').innerHTML=icon(meeting?'team':'bell')+(meeting?'返回工位':'召集开会')
+  banner('正在召回 '+botView.agent.name+' 返回工位…')
+  refreshOpenInspector()
+  return
+ }
+ if(cmd.startsWith('send-bot:')){
+  const rest=cmd.slice(9),sep=rest.indexOf(':')
+  if(sep<=0){banner('请选择成员和房间');return}
+  dispatchMemberToRoom(rest.slice(0,sep),rest.slice(sep+1))
+  return
+ }
+ if(cmd.startsWith('visit-room:')){
+  const roomId=cmd.slice(11)
+  if(agentDirector.isMeeting()){banner('会议进行中，请先返回工位再派遣成员',2600);return}
+  if(!index.rooms.has(roomId)||roomId===hubId){banner('无法访问该房间');return}
+  const agentId=agentDirector.pickVisitorAgent(roomId)
+  if(!agentId){banner('当前没有空闲成员可派遣',2400);return}
+  dispatchMemberToRoom(agentId,roomId)
+  return
+ }
+ if(cmd.startsWith('visit-object:')){
+  const objectId=cmd.slice(13)
+  const objView=objectViews.get(objectId)
+  if(!objView){banner('未找到指定物件');return}
+  if(agentDirector.isMeeting()){banner('会议进行中，请先返回工位再派遣成员',2600);return}
+  const agentId=agentDirector.pickVisitorAgent(objView.roomId,objectId)
+  if(!agentId){banner('当前没有空闲成员可派遣',2400);return}
+  dispatchMemberToObject(agentId,objectId)
+  return
+ }
  if(cmd.startsWith('remove-room:')){
-  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);return}
+  if(isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);return}
   const id=cmd.slice(12)
   const res=buildSession.removeRoom(id)
   if(!res.ok){banner(res.message,2800);return}
@@ -1351,7 +1495,7 @@ document.addEventListener('click',e=>{
   return
  }
  if(cmd.startsWith('remove-object:')){
-  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);return}
+  if(isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);return}
   const id=cmd.slice(14)
   const res=buildSession.removeObject(id)
   if(!res.ok){banner(res.message,2800);return}
@@ -1361,7 +1505,7 @@ document.addEventListener('click',e=>{
   return
  }
  if(cmd.startsWith('place-asset:')){
-  if(meeting||!settled){buildMessage.textContent=BUILD_BUSY_NOTICE;return}
+  if(isAgentsBusy()){buildMessage.textContent=BUILD_BUSY_NOTICE;return}
   const kind=cmd.slice(12)
   const roomId=buildRoomSelect.value
   const addSpec={roomId,kind}
@@ -1392,7 +1536,7 @@ document.addEventListener('click',e=>{
  case 'look':if(edit)setMode(false);else fit();break
  case 'edit':setMode(true);break
  case 'build-room':{
-  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  if(isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);break}
   cancelDrag()
   const res=buildSession.addRoom()
   if(!res.ok){banner(res.message,3200);break}
@@ -1403,14 +1547,14 @@ document.addEventListener('click',e=>{
   break
  }
  case 'build-object':{
-  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  if(isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);break}
   cancelDrag()
   popup('build')
   break
  }
  case 'undo-build':
  case 'redo-build':{
-  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  if(isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);break}
   cancelDrag()
   const prevRooms=studio.rooms
   const isUndo=cmd==='undo-build'
@@ -1422,7 +1566,7 @@ document.addEventListener('click',e=>{
   break
  }
  case 'layout':{
-  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  if(isAgentsBusy()){banner(BUILD_BUSY_NOTICE,2600);break}
   cancelDrag()
   const state=modeStates[activeMode]
   const hadNotice=!!state.statusMessage
@@ -1612,12 +1756,25 @@ layout();fit();updateCamera(1);updateBuildControls()
 function draw(t){
  if(t-now<24){requestAnimationFrame(draw);return}let d=Math.min(.4,Math.max(.001,(t-now)/1000));now=t;clock+=d
  const done=animateBots(clock,d)
- if(done&&!settled){settled=true;banner(meeting?studio.agents.length+' 位成员已到齐 · 会议中':'成员已回到工位',2700)}
+ if(done&&!settled){
+  settled=true
+  if(arrivalKind==='meeting')banner(studio.agents.length+' 位成员已到齐 · 会议中',2700)
+  else if(arrivalKind==='dismiss')banner('成员已回到工位',2700)
+  else if(arrivalKind==='dispatch'&&lastDispatchAgentId){
+   const bv=botViews.get(lastDispatchAgentId),snap=agentDirector.getAgent(lastDispatchAgentId)
+   if(bv&&snap)banner(bv.agent.name+' · '+snap.statusText,2700)
+  }else if(arrivalKind==='recall'&&lastDispatchAgentId){
+   const bv=botViews.get(lastDispatchAgentId)
+   if(bv)banner(bv.agent.name+' 已回到工位',2700)
+  }
+  arrivalKind=null
+  refreshOpenInspector()
+ }
  updateCamera(d)
- const isol=selected?(meeting?hubId:botViews.get(selected).station.roomId):focus
+ const isol=selected?botCurrentRoomId(selected):focus
  const isolated=!!isol&&zoom>1.28&&settled
  for(const room of rooms)room.g.visible=!isolated||room.model.id===isol
- for(const b of bots)b.g.visible=!isolated||(meeting?hubId:b.station.roomId)===isol
+ for(const b of bots)b.g.visible=!isolated||botCurrentRoomId(b.agent.id)===isol
  bridgeLayer.visible=!isolated
  placeTags();render.render(scene,camera)
  $('#loading').hidden=true;requestAnimationFrame(draw)
