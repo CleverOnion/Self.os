@@ -93,3 +93,185 @@ test('write error is visible without leaking a path', async t => {
   assert.match(JSON.parse(response.text).error, /写入/)
   assert.ok(!response.text.includes(directory))
 })
+
+test('memory API enforces security headers, 128 KiB limit, and strict allowlist', async t => {
+  const { send } = await fixture(t)
+  const getRes = await send(undefined, {}, '/api/memory', 'GET')
+  assert.equal(getRes.status, 200)
+  assert.equal(getRes.headers['cache-control'], 'no-store')
+  assert.equal(getRes.headers['x-content-type-options'], 'nosniff')
+  assert.equal(getRes.headers['access-control-allow-origin'], undefined)
+  const initial = JSON.parse(getRes.text)
+  assert.equal(initial.version, 1)
+  assert.equal(initial.sources.length, 3)
+  assert.equal(initial.events.length, 0)
+  assert.equal(initial.storageBlocked, false)
+
+  assert.equal((await send(undefined, { host: 'evil.local' }, '/api/memory', 'GET')).status, 403)
+  assert.equal((await send({ action: 'ingest' }, { origin: '' }, '/api/memory', 'POST')).status, 403)
+  assert.equal((await send({ action: 'ingest' }, { 'content-type': 'text/plain' }, '/api/memory', 'POST')).status, 415)
+  assert.equal((await send(undefined, {}, '/api/memory', 'DELETE')).status, 405)
+  assert.equal((await send('a'.repeat(131073), {}, '/api/memory', 'POST')).status, 413)
+  assert.equal((await send('{', {}, '/api/memory', 'POST')).status, 400)
+  assert.equal((await send({ action: 'unknown' }, {}, '/api/memory', 'POST')).status, 400)
+  assert.equal((await send({
+    action: 'ingest', sourceId: 'source-share', kind: 'text', content: 'hi', extra: 1
+  }, {}, '/api/memory', 'POST')).status, 400)
+
+  // Large payload under 128 KiB succeeds for /api/memory while /api/spark stays 1 KiB
+  const large = { action: 'ingest', sourceId: 'source-share', kind: 'text', content: '记'.repeat(2000) }
+  assert.equal((await send(large, {}, '/api/memory', 'POST')).status, 200)
+  assert.equal((await send(' '.repeat(1025), {}, '/api/spark', 'POST')).status, 413)
+})
+
+test('memory API handles deduplication, correction propagation, revocation 403, and restart recovery', async t => {
+  const { send, directory, port } = await fixture(t)
+  const memFile = join(directory, 'memory-' + port + '.json')
+
+  const e1Res = await send({
+    action: 'ingest',
+    sourceId: 'source-share',
+    kind: 'text',
+    title: '本地缓存',
+    content: '推荐采用本地缓存加快响应'
+  }, {}, '/api/memory', 'POST')
+  assert.equal(e1Res.status, 200)
+  const e1Body = JSON.parse(e1Res.text)
+  assert.equal(e1Body.deduplicated, false)
+
+  // Replay deduplicates without incrementing revision
+  const dupRes = await send({
+    action: 'ingest',
+    sourceId: 'source-share',
+    kind: 'text',
+    title: '本地缓存',
+    content: '推荐采用本地缓存加快响应'
+  }, {}, '/api/memory', 'POST')
+  assert.equal(dupRes.status, 200)
+  assert.equal(JSON.parse(dupRes.text).deduplicated, true)
+  assert.equal(JSON.parse(dupRes.text).snapshot.revision, e1Body.snapshot.revision)
+
+  const e2Res = await send({
+    action: 'ingest',
+    sourceId: 'source-file',
+    kind: 'file',
+    title: '缓存冲突',
+    content: '避免使用本地缓存造成脏读'
+  }, {}, '/api/memory', 'POST')
+  assert.equal(e2Res.status, 200)
+  const e2Body = JSON.parse(e2Res.text)
+  const conflict = e2Body.snapshot.inferences.find(i => i.kind === 'conflict')
+  assert.ok(conflict)
+
+  // Review conflict, then correct event to clear conflict and prune review
+  assert.equal((await send({
+    action: 'review_inference', inferenceKey: conflict.key, decision: 'confirm'
+  }, {}, '/api/memory', 'POST')).status, 200)
+  const correctedRes = await send({
+    action: 'correct_event', eventId: e2Body.event.id, factText: '支持保留本地缓存并定期清理', note: '已确认'
+  }, {}, '/api/memory', 'POST')
+  assert.equal(correctedRes.status, 200)
+  assert.ok(!JSON.parse(correctedRes.text).snapshot.inferences.some(i => i.key === conflict.key))
+
+  // Missing event returns 404
+  assert.equal((await send({
+    action: 'correct_event', eventId: 'does-not-exist', factText: 'x'
+  }, {}, '/api/memory', 'POST')).status, 404)
+
+  // Revoke source-inbox -> ingest returns 403
+  assert.equal((await send({
+    action: 'set_source_auth', sourceId: 'source-inbox', authorized: false, policy: 'keep_history'
+  }, {}, '/api/memory', 'POST')).status, 200)
+  assert.equal((await send({
+    action: 'ingest', sourceId: 'source-inbox', kind: 'inbox', externalId: 'in-1', content: '阻止'
+  }, {}, '/api/memory', 'POST')).status, 403)
+
+  // Restart server on the persisted archive to confirm recovery
+  const persisted = JSON.parse(readFileSync(memFile, 'utf8'))
+  const recoveryDir = mkdtempSync(join(tmpdir(), 'studio-recover-'))
+  t.after(() => rmSync(recoveryDir, { recursive: true, force: true }))
+  for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
+    writeFileSync(join(recoveryDir, name), '<head></head>')
+  }
+  const probe = await startStudio({ port: 0, directory: recoveryDir, dist: recoveryDir })
+  const fixedPort = probe.address().port
+  await probe.close()
+  writeFileSync(join(recoveryDir, 'memory-' + fixedPort + '.json'), JSON.stringify(persisted))
+  const restoredServer = await startStudio({ port: fixedPort, directory: recoveryDir, dist: recoveryDir })
+  t.after(() => restoredServer.close())
+  const restoredSnap = await new Promise((resolve, reject) => {
+    const req = request({
+      host: '127.0.0.1', port: fixedPort, path: '/api/memory', method: 'GET'
+    }, res => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { text += c })
+      res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(text) }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+  assert.equal(restoredSnap.status, 200)
+  assert.equal(restoredSnap.body.revision, persisted.revision)
+  assert.equal(restoredSnap.body.events.length, 2)
+  assert.equal(restoredSnap.body.sources.find(s => s.sourceId === 'source-inbox').status, 'revoked')
+})
+
+test('corrupted memory archive isolates storageBlocked without affecting /api/spark; write error returns 500 then 409', async t => {
+  // 1. Memory archive corrupted before start -> /api/spark still 200
+  const dir = mkdtempSync(join(tmpdir(), 'studio-mem-bad-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
+    writeFileSync(join(dir, name), '<head></head>')
+  }
+  const probe = await startStudio({ port: 0, directory: dir, dist: dir })
+  const fixedPort = probe.address().port
+  await probe.close()
+  writeFileSync(join(dir, 'memory-' + fixedPort + '.json'), '{not-json')
+
+  const server = await startStudio({ port: fixedPort, directory: dir, dist: dir })
+  t.after(() => server.close())
+  const reqJson = (path, method = 'GET', body) => new Promise((resolve, reject) => {
+    const origin = 'http://127.0.0.1:' + fixedPort
+    const req = request({
+      host: '127.0.0.1', port: fixedPort, path, method,
+      headers: { origin, 'content-type': 'application/json' }
+    }, res => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { text += c })
+      res.on('end', () => resolve({ status: res.statusCode, text }))
+    })
+    req.on('error', reject)
+    req.end(body ? JSON.stringify(body) : undefined)
+  })
+
+  const memGet = await reqJson('/api/memory')
+  assert.equal(memGet.status, 200)
+  assert.equal(JSON.parse(memGet.text).storageBlocked, true)
+  assert.ok(!memGet.text.includes(dir))
+  assert.equal((await reqJson('/api/memory', 'POST', {
+    action: 'ingest', sourceId: 'source-share', kind: 'text', content: 'blocked'
+  })).status, 409)
+
+  // /api/spark remains completely unaffected
+  const sparkGet = await reqJson('/api/spark')
+  assert.equal(sparkGet.status, 200)
+  assert.equal(JSON.parse(sparkGet.text).storageBlocked, false)
+  assert.equal(JSON.parse(sparkGet.text).status, 'idle')
+
+  // 2. Write failure returns 500 with snapshot, then subsequent writes return 409
+  const { send, file, directory, port } = await fixture(t)
+  mkdirSync(join(directory, 'memory-' + port + '.json'))
+  const failRes = await send({
+    action: 'ingest', sourceId: 'source-share', kind: 'text', content: 'trigger write fail'
+  }, {}, '/api/memory', 'POST')
+  assert.equal(failRes.status, 500)
+  const failBody = JSON.parse(failRes.text)
+  assert.equal(failBody.snapshot.storageBlocked, true)
+  assert.ok(!failRes.text.includes(directory))
+  assert.equal((await send({
+    action: 'ingest', sourceId: 'source-share', kind: 'text', content: 'second try'
+  }, {}, '/api/memory', 'POST')).status, 409)
+  assert.ok(file.endsWith('.json'))
+})

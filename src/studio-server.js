@@ -4,8 +4,11 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { once } from 'node:events'
 import { createRuntime } from './task-runtime.js'
+import { createMemoryStore } from './memory-store.js'
 
 const host = '127.0.0.1'
+const SPARK_MAX_BYTES = 1024
+const MEMORY_MAX_BYTES = 131072
 const root = fileURLToPath(new URL('../', import.meta.url))
 const assets = {
   '/index.html': 'text/html',
@@ -27,7 +30,77 @@ function validCommand(body) {
     Number.isSafeInteger(body.controlVersion) && body.controlVersion >= 0
 }
 
-async function handle(req, res, runtime, dist) {
+async function readJsonBody(req, authority, maxBytes, reject) {
+  if (req.headers.origin !== 'http://' + authority) {
+    reject(403, '请求来源不匹配。')
+    return null
+  }
+  if (req.headersDistinct['content-type']?.length !== 1 ||
+      !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'])) {
+    reject(415, '仅接受 JSON。')
+    return null
+  }
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > maxBytes) {
+      reject(413, '请求过大。')
+      return null
+    }
+    chunks.push(chunk)
+  }
+  try {
+    return { body: JSON.parse(Buffer.concat(chunks).toString()) }
+  } catch {
+    reject(400, '无效 JSON。')
+    return null
+  }
+}
+
+function dispatchMemoryAction(memory, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string') {
+    return { ok: false, status: 400, error: '无效操作参数。' }
+  }
+  const { action, ...payload } = body
+  if (action === 'ingest') {
+    const res = memory.ingest(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, body: { deduplicated: res.deduplicated, event: res.event, snapshot: res.snapshot } }
+  }
+  if (action === 'ingest_batch') {
+    const res = memory.ingestBatch(payload)
+    if (!res.ok) return res
+    return {
+      ok: true,
+      status: 200,
+      body: { addedCount: res.addedCount, deduplicatedCount: res.deduplicatedCount, snapshot: res.snapshot }
+    }
+  }
+  if (action === 'correct_event') {
+    const res = memory.correctEvent(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, body: { event: res.event, snapshot: res.snapshot } }
+  }
+  if (action === 'set_event_status') {
+    const res = memory.setEventStatus(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, body: { event: res.event, snapshot: res.snapshot } }
+  }
+  if (action === 'review_inference') {
+    const res = memory.reviewInference(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, body: { snapshot: res.snapshot } }
+  }
+  if (action === 'set_source_auth') {
+    const res = memory.setSourceAuth(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, body: { snapshot: res.snapshot } }
+  }
+  return { ok: false, status: 400, error: '未知操作类型。' }
+}
+
+async function handle(req, res, runtime, memory, dist) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   const reject = (status, error) => json(res, status, { error })
@@ -36,6 +109,21 @@ async function handle(req, res, runtime, dist) {
     return reject(403, '主机不匹配。')
   }
   const [path] = req.url.split('?')
+
+  if (path === '/api/memory') {
+    if (req.method === 'GET') return json(res, 200, memory.snapshot())
+    if (req.method !== 'POST') return reject(405, '不支持此方法。')
+    const parsed = await readJsonBody(req, authority, MEMORY_MAX_BYTES, reject)
+    if (!parsed) return
+    const result = dispatchMemoryAction(memory, parsed.body)
+    if (!result.ok) {
+      return result.status === 500
+        ? json(res, 500, { error: result.error, snapshot: result.snapshot })
+        : reject(result.status, result.error)
+    }
+    return json(res, 200, result.body)
+  }
+
   if (path !== '/api/spark') {
     const asset = path === '/' ? '/index.html' : path
     if (!Object.hasOwn(assets, asset)) return reject(404, '未找到资源。')
@@ -50,26 +138,10 @@ async function handle(req, res, runtime, dist) {
 
   if (req.method === 'GET') return json(res, 200, runtime.snapshot())
   if (req.method !== 'POST') return reject(405, '不支持此方法。')
-  if (req.headers.origin !== 'http://' + authority) return reject(403, '请求来源不匹配。')
-  if (req.headersDistinct['content-type']?.length !== 1 ||
-      !/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers['content-type'])) {
-    return reject(415, '仅接受 JSON。')
-  }
-  const chunks = []
-  let size = 0
-  for await (const chunk of req) {
-    size += chunk.length
-    if (size > 1024) return reject(413, '请求过大。')
-    chunks.push(chunk)
-  }
-  let body
-  try {
-    body = JSON.parse(Buffer.concat(chunks).toString())
-  } catch {
-    return reject(400, '无效 JSON。')
-  }
-  if (!validCommand(body)) return reject(400, '无效操作参数。')
-  const snapshot = runtime.control(body)
+  const parsed = await readJsonBody(req, authority, SPARK_MAX_BYTES, reject)
+  if (!parsed) return
+  if (!validCommand(parsed.body)) return reject(400, '无效操作参数。')
+  const snapshot = runtime.control(parsed.body)
   if (!snapshot) return reject(409, '当前状态不允许此操作，请刷新任务状态。')
   return json(res, snapshot.status === 'failed' ? 500 : 200, snapshot)
 }
@@ -78,16 +150,18 @@ export async function startStudio({
   port = 5174, directory = join(root, '.local'), dist = join(root, 'dist')
 } = {}) {
   let runtime
+  let memory
   const server = createServer((req, res) => {
-    handle(req, res, runtime, dist).catch(() => {
+    handle(req, res, runtime, memory, dist).catch(() => {
       if (!res.headersSent) json(res, 500, { error: '本地服务错误。' })
       else res.destroy()
     })
   })
   server.listen({ host, port, exclusive: true })
   await once(server, 'listening')
-  const file = join(directory, 'spark-' + server.address().port + '.json')
-  runtime = createRuntime({ file })
+  const boundPort = server.address().port
+  runtime = createRuntime({ file: join(directory, 'spark-' + boundPort + '.json') })
+  memory = createMemoryStore({ file: join(directory, 'memory-' + boundPort + '.json') })
   return {
     address: () => server.address(),
     close() {
