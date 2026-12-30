@@ -2,26 +2,27 @@
 
 更新于 2026-12-30。P1.1 实现基线为 `aa99a08`。精确版本看 `git log -1 --oneline`。本页由主会话维护。
 
-## P1.1 已验收
+## 当前交接 · P1.2 / WS-02 待实现
 
-[世界数据模型计划](superpowers/plans/002-world-model.md) · [任务清单](../scripts/ralph/prd.json) · [执行记录](../scripts/ralph/progress.txt)。WM-01 和 WM-02 已通过本地验收，当前没有可执行的 Ralph 故事。[工作室预览](http://127.0.0.1:5173/?studio=p11) 维持既有界面。
+**[WS-02 · 浏览器布局存档与旧布局迁移](superpowers/plans/2026-12-30-world-save.md)** 已准备好。由用户在 Antigravity 中交给 Gemini Helium。仅执行 WS-02，完成后由 Codex 独立审查。按[接手指南](HANDOFF.md)交回，保留本地既有改动，不启动 Ralph。
 
-## 当前交接 · P1.2 待启动
+继续使用 `phase1/world-save` 的当前工作目录。起点为 `a5d87db` 加已验收但尚未提交的 WS-01 源码与测试。不要从主分支或单独的 HEAD 重新开始。校验信息及文件范围见任务书。
 
-**WS-01 · [按房间 ID 生成和还原布局快照](superpowers/plans/2026-12-30-layout-snapshot.md)**。任务说明已备好，尚未开始实现。由用户在 Antigravity 中将 WS-01 交给 Gemini Helium，Codex 主会话负责规划与验收。交接步骤见[接手指南](HANDOFF.md)。Ralph 清单保留 P1.1 完成记录，不用于领取这项任务。
-
-起点为包含本说明的 `ralph/world-model` 分支，P1.1 交接提交 `40bd85c`。当前 `main` 尚无 P1.1。先验证纯数据往返，后续再规划浏览器存档迁移、失败恢复和画布操作。
+**交付目标**　桌面与竖屏分别迁移合法旧布局，按稳定 ID 保存到新键，刷新后还原。旧布局与收件箱原文保留。验证异常存档不被覆盖、失败可重试及切换视口时数据隔离。
 
 | 项目 | 接手信息 |
 |---|---|
 | 开发目录 | `F:\code\new\Self.os`，本地 Git，未配置远程 |
-| 分支 | `main` 保留已认可的 VIS-01，`ralph/world-model` 为 P1.1 交付分支。启动前核实实际分支和干净状态 |
+| 分支 | `phase1/world-save` 为 P1.2 工作分支，`ralph/world-model` 为 P1.1 交付分支，`main` 保留 VIS-01。启动前核实实际分支和干净状态 |
 | 协调者 | Codex 置顶的「Self.os · 主会话｜产品与开发」。每项任务独立交接，验收后归档执行会话 |
 | 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，顶部「想法」可录入、归档与恢复。`npm.cmd run check` 测试并构建 |
 | 工具 | 日常实现由 Gemini Helium 在 Antigravity 中完成。Ralph 备选执行器为 Codex CLI 或 Claude Code。Superpowers 7.1.0。Claude 已通过本机配置预检，上次实际模型请求返回 HTTP 402，额度恢复情况未验证 |
 | 现有边界 | 没有后台常驻服务、真实 Agent 协作、连接器、跨设备同步或自动发布。3D 动作和任务文案是演示 |
 
 ## 已验收的工作
+
+- P1.2 / [WS-01 · 内存快照](superpowers/plans/2026-12-30-layout-snapshot.md) 通过复审。11 项专项、39 项全量测试和构建通过。未接入浏览器存储。
+- P1.1 的 [Ralph 清单](../scripts/ralph/prd.json) 和 [记录](../scripts/ralph/progress.txt) 只保留已完成的 WM-01 与 WM-02。当前任务从本页领取。
 
 - P1.1 · `7aca04c` 建立版本化世界数据和校验，`aa99a08` 接入场景与布局。28 项测试、构建、浏览器原始与倒序数据回归通过，详见[实施计划](superpowers/plans/002-world-model.md)。
 - VIS-01 · `7dc3274` 提升材质和日夜光影。用户认可方向，`main` 已快进到 `bdda147`。
