@@ -11,7 +11,7 @@
 | 任务编号 | 名称 | 核心交付 | 状态 |
 |---|---|---|---|
 | **OB-01** | 物件功能绑定协议、独立便签存储与确定性迷宫实验模拟引擎 | 扩展 `src/asset-catalog.js` 支持可选 `binding: { app }` 校验；新增纯逻辑模块 `src/object-bindings.js`（功能注册表、按 `objectId` 持久化的便签存储与损坏保护态、确定性 6×6 迷宫奖励调参模拟器与实验配置存储）；新增 `tests/object-bindings.test.js` 并补充 `tests/asset-catalog.test.js` | 已验收（`73f4adb`） |
-| **OB-02** | 3D 物件功能面板、互动弹窗（收件箱 / 便签板 / 迷宫实验台）与建造绑定接入 | 新增 `src/object-app-view.js` 与 `tests/object-app-view.test.js`；在 `src/index.html`、`src/main.css`、`src/entry.js` 接入物件绑定状态卡片、一键启动真实收件箱 / 物件便签弹窗 / Canvas 迷宫策略实验台弹窗，并在「+ 物件」放置对话框支持选择功能绑定；隔离浏览器全量实测 | 待派发 |
+| **OB-02** | 3D 物件功能面板、互动弹窗（收件箱 / 便签板 / 迷宫实验台）与建造绑定接入 | 新增 `src/object-app-view.js` 与 `tests/object-app-view.test.js`；在 `src/index.html`、`src/main.css`、`src/entry.js` 接入物件绑定状态卡片、一键启动真实收件箱 / 物件便签弹窗 / Canvas 迷宫策略实验台弹窗，并在「+ 物件」放置对话框支持选择功能绑定；隔离浏览器全量实测 | 已验收（`06481af`） |
 
 ---
 
@@ -143,3 +143,15 @@
    - 点击「实验终端」详情 -> 验证状态卡片与「启动实验台」按钮 -> 打开实验台，修改 `stepPenalty` 分别为低值（`0.2`）和高值（`3.5`）运行实验 -> 观察策略标签/步数/路径真实变化并截屏 -> 刷新页面重新打开同一终端，确认参数与运行次数完整保留！
    - 打开「便签板」绑定功能（研究便签录入并刷新验证保留 + 想法收件箱直达录入）；
    - 验证 390×844 竖屏弹窗、昼夜切换、默认 4 岛与收件箱全部零回归、控制台零异常。
+
+### 2026-12-30 · OB-02 审查与隔离浏览器验收记录（P1.6 全里程碑收官）
+
+- **执行记录**：Orca Run `run_c2b5978ba6bd`，基线 `e152dbf`，交付提交 `06481af`（`phase1/object-bindings`）。
+- **经 Planner 批准的白名单扩展**：因 `src/world-builder.js` `OPTIONAL_OBJECT_KEYS` 未包含 `'binding'` 会静默丢弃 `spec.binding`，批准额外扩展修改 `src/world-builder.js`（加入 `'binding'`）并在 `tests/world-builder.test.js` 补齐回归测试。
+- [x] **Developer TDD 交付（Antigravity · Gemini Helium）**：119/119 测试与构建通过。
+- [x] **独立 Reviewer 对抗审查（Antigravity · Gemini Neon, medium，只读）**：结论 **`APPROVED`**，零阻塞项，验证弹窗互斥、XSS 防护、预览隔离、昼夜重绘与绑定持久化全部达标。
+- [x] **Orca 隔离浏览器端到端实测**（profile `wg02-verify`）：
+  1. 新建「工坊 1」并放入「实验终端」（默认迷宫实验台）、绑定「研究便签」的便签板、绑定「想法收件箱」的挂画；
+  2. 打开实验终端详情卡片与迷宫实验台弹窗：`stepPenalty=0.2` 得出「稳健绕行 · 14 步 · 100%」，调至 `stepPenalty=3.5` 切换为「激进捷径 · 10 步 · 63.8%」，截屏核验 6×6 迷宫 Canvas 轨迹与滑块卡片视觉清晰；
+  3. 便签板录入 `<b>安全便签</b> 测试记录` 验证纯文本渲染防 XSS（`hasBoldTag: false`）；收件箱绑定直达真实 `#inbox` 且弹窗互斥（`exclusive: true`）；
+  4. 整页刷新后 6 标签、实验参数与 `runs: 2`、物件便签与自定义物件 `binding` 全部持久化恢复，控制台零异常。
