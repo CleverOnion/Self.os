@@ -77,7 +77,7 @@ export function extractCustomWorld(world) {
   }
 }
 
-export function mergeCustomWorld(baseWorld, payload) {
+export function mergeCustomWorld(baseWorld, payload, { validateLayout = true } = {}) {
   const baseIndex = indexWorld(baseWorld)
   if (!isPlainObject(payload)) {
     throw new Error('Invalid custom world: payload must be a plain object')
@@ -123,9 +123,11 @@ export function mergeCustomWorld(baseWorld, payload) {
   }
 
   const mergedIndex = indexWorld(merged)
-  const layoutCheck = validateWorldLayout(merged)
-  if (!layoutCheck.valid) {
-    throw new Error('Invalid custom world: layout conflicts detected')
+  if (validateLayout) {
+    const layoutCheck = validateWorldLayout(merged)
+    if (!layoutCheck.valid) {
+      throw new Error('Invalid custom world: layout conflicts detected')
+    }
   }
 
   for (const [roomId, roomObjects] of mergedIndex.roomObjects.entries()) {
@@ -156,8 +158,9 @@ export function createCustomWorldStore(getStorage = () => window.localStorage) {
     }
   }
 
-  function load(baseWorld = createWorld()) {
+  function load(baseWorld = createWorld(), options = {}) {
     indexWorld(baseWorld)
+    const validateLayout = options?.validateLayout !== false
     const storage = resolveStorage(getStorage)
     if (!storage) {
       return protect(baseWorld, 'storage-unavailable', MESSAGES.storageUnavailable)
@@ -194,7 +197,7 @@ export function createCustomWorldStore(getStorage = () => window.localStorage) {
     }
 
     try {
-      const merged = mergeCustomWorld(baseWorld, parsed)
+      const merged = mergeCustomWorld(baseWorld, parsed, { validateLayout })
       isProtected = false
       return {
         world: merged,
@@ -225,8 +228,21 @@ export function createCustomWorldStore(getStorage = () => window.localStorage) {
       }
     }
 
+    const worldIndex = indexWorld(world)
+    const layoutCheck = validateWorldLayout(world)
+    if (!layoutCheck.valid) {
+      throw new Error('Invalid custom world: layout conflicts detected')
+    }
+    for (const [roomId, roomObjects] of worldIndex.roomObjects.entries()) {
+      if (roomObjects.length === 0) continue
+      const room = worldIndex.rooms.get(roomId)
+      const stations = enrichStations(world, worldIndex, roomId)
+      const objCheck = validateRoomObjects(room, roomObjects, stations)
+      if (!objCheck.valid) {
+        throw new Error('Invalid custom world: object conflicts detected')
+      }
+    }
     const payload = extractCustomWorld(world)
-    mergeCustomWorld(createWorld(), payload)
     const serialized = JSON.stringify(payload)
 
     const storage = resolveStorage(getStorage)

@@ -2,11 +2,13 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
 import {createWorld, indexWorld, applyLayout} from './world.js'
-import {validateCatalogObject} from './asset-catalog.js'
+import {listAssets, isCatalogAsset, validateCatalogObject} from './asset-catalog.js'
 import {renderCatalogObject} from './asset-renderer.js'
-import {resolveRoomPosition} from './world-geometry.js'
-import {captureLayout, restoreLayout} from './layout-snapshot.js'
-import {createLayoutStore} from './layout-store.js'
+import {resolveRoomPosition, validateWorldLayout} from './world-geometry.js'
+import {captureLayout} from './layout-snapshot.js'
+import {createLayoutStore, relocateUnplacedCustomRooms} from './layout-store.js'
+import {createBuildSession} from './world-builder.js'
+import {createCustomWorldStore} from './custom-world-store.js'
 import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './studio-finish.js'
 import {roomLayoutSpec, bridgeRenderPlan} from './room-builder.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
@@ -24,6 +26,11 @@ const DEFAULT_ROOM_WALL=0xf4d4bd, DEFAULT_ROOM_ACCENT=0xc97b52
 const PREVIEW_NOTICE='预览模式不保存布局到本地存储'
 const EDIT_NOTICE='拖动工位岛自由布置 · 自动避让碰撞并连接木桥'
 const COLLISION_NOTICE='与其他房间或会议室太近，已保持安全间距'
+const BUILD_BUSY_NOTICE='请先让成员回到工位，再建造或编辑空间'
+const CUSTOM_PROTECTED_NOTICE='自定义世界存档处于保护状态，本次无法保存'
+const BUILT_IN_ROOM_IDS=new Set(['room-research','room-design','room-dev','room-lab','room-meeting'])
+const hasCustomRooms=w=>w.rooms.some(r=>!BUILT_IN_ROOM_IDS.has(r.id))
+const initialViewportMode=()=>window.innerWidth<760&&window.innerHeight>window.innerWidth?'portrait':'desktop'
 const roomWall=model=>Number.isFinite(model?.wall)?model.wall:DEFAULT_ROOM_WALL
 const roomAccent=model=>Number.isFinite(model?.accent)?model.accent:DEFAULT_ROOM_ACCENT
 const roomName=model=>typeof model?.name==='string'&&model.name.length>0?model.name:(model?.id??'')
@@ -91,8 +98,35 @@ function loadStudioWorld(){
   return {world:base,preview:false,extraRoomIds:new Set(),previewInitialCoords:new Map()}
  }
 }
-const {world:studio,preview:previewMode,extraRoomIds,previewInitialCoords}=loadStudioWorld()
-const index=indexWorld(studio), hubId=index.hub.id
+const {world:previewWorld,preview:previewMode,extraRoomIds,previewInitialCoords}=loadStudioWorld()
+const layoutStore=createLayoutStore(()=>window.localStorage)
+const customWorldStore=createCustomWorldStore(()=>window.localStorage)
+const modeStates={desktop:null,portrait:null}
+let activeMode=null,collisionBannerActive=false
+let customCanSave=false,customStatusMessage='',lastBuildRoomId=null
+let studio=previewWorld
+if(!previewMode){
+ const initMode=initialViewportMode()
+ const customLoaded=customWorldStore.load(createWorld(),{validateLayout:false})
+ const layoutLoaded=layoutStore.load(initMode,customLoaded.world)
+ customCanSave=customLoaded.canSave
+ customStatusMessage=customLoaded.message
+ if(customLoaded.source==='storage'&&layoutLoaded.protected){
+  customCanSave=false
+  customStatusMessage='自定义世界与当前视口布局冲突或存档异常，已保护原数据且本次无法保存'
+ }
+ studio=layoutLoaded.world
+ modeStates[initMode]={
+  snapshot:layoutLoaded.snapshot,
+  canSave:layoutLoaded.canSave,
+  dirty:layoutLoaded.needsSave,
+  statusMessage:layoutLoaded.message
+ }
+ activeMode=initMode
+}
+let index=indexWorld(studio)
+const hubId=index.hub.id
+const buildSession=createBuildSession(studio)
 const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
 const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), objectViews=new Map(), paths=new Map()
 const rooms=[],bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
@@ -245,6 +279,7 @@ const art=Array.from({length:9},(_,i)=>texture((c,w,h)=>{
  else if(i===7){rect(0,0,w,h,'#ead8ff');for(let j=0;j<7;j++){circ(250+85*cos(j*.9),153+83*sin(j*.9),58,'#f8faf1')}circ(250,152,66,'#ffa919')}
  else{rect(0,0,w,h,'#faf2dd');for(let j=0;j<5;j++){rect(37,42+j*52,30,30,C[j]);rect(88,48+j*52,180+rnd()*180,14,'#535969')}}
 }))
+const sharedTextures=new Set([soft,boards,windowSkies.day,windowSkies.night,...art])
 function plant(p,x,y,z,s=1,c=cream){
  const g=group(p,x,y,z);g.scale.setScalar(s)
  shadow(g,0,.01,0,.82,.73)
@@ -479,6 +514,101 @@ function attachRoomLight(view){
 }
 const assetPalette={cream,white,oak,light,wood,dark,black,gold,red,mint,blue,lilac,pink}
 const assetCtx={group,box,ball,cy,ring,rod,shadow,panel,art,plant,poster,books,mug,lamp,monitor,keyboard,cabinet,shelf,board,palette:assetPalette}
+function isSharedGeo(g){
+ for(const v of geos.values())if(v===g)return true
+ return false
+}
+function isSharedMat(m){
+ if(m===standard||m===bulbs||m===eyeMat)return true
+ for(const v of mats.values())if(v===m)return true
+ return false
+}
+function disposeSubtree(root){
+ const lightsToRemove=new Set()
+ const matsToRemove=new Set()
+ const geosToDispose=new Set()
+ const matsToDispose=new Set()
+ const texToDispose=new Set()
+ root.traverse(o=>{
+  if(o.isPointLight){lightsToRemove.add(o);return}
+  if(!o.isMesh)return
+  if(o.geometry&&!isSharedGeo(o.geometry))geosToDispose.add(o.geometry)
+  const list=Array.isArray(o.material)?o.material:[o.material]
+  for(const m of list){
+   if(!m)continue
+   matsToRemove.add(m)
+   if(!isSharedMat(m)){
+    matsToDispose.add(m)
+    if(m.map&&!sharedTextures.has(m.map))texToDispose.add(m.map)
+   }
+  }
+ })
+ if(lightsToRemove.size){
+  for(let i=glows.length-1;i>=0;i--){
+   if(lightsToRemove.has(glows[i]))glows.splice(i,1)
+  }
+ }
+ if(matsToRemove.size){
+  for(let i=screens.length-1;i>=0;i--){
+   if(matsToRemove.has(screens[i]))screens.splice(i,1)
+  }
+  for(let i=windows.length-1;i>=0;i--){
+   if(matsToRemove.has(windows[i]))windows.splice(i,1)
+  }
+ }
+ for(const t of texToDispose)t.dispose()
+ for(const m of matsToDispose)m.dispose()
+ for(const g of geosToDispose)g.dispose()
+}
+function unmountObject(objectId){
+ const ov=objectViews.get(objectId)
+ if(!ov)return
+ disposeSubtree(ov.g)
+ ov.g.removeFromParent()
+ objectViews.delete(objectId)
+}
+function unmountRoom(id){
+ if(id===hubId)return
+ const view=roomViews.get(id)
+ if(!view)return
+ for(const [objId,ov] of [...objectViews.entries()]){
+  if(ov.roomId===id)unmountObject(objId)
+ }
+ disposeSubtree(view.g)
+ view.g.removeFromParent()
+ const light=roomLights.get(id)
+ if(light){
+  const li=glows.indexOf(light)
+  if(li>=0)glows.splice(li,1)
+  roomLights.delete(id)
+ }
+ if(view.tag){
+  view.tag.remove()
+  view.tag=null
+ }
+ roomViews.delete(id)
+ const ri=rooms.indexOf(view)
+ if(ri>=0)rooms.splice(ri,1)
+}
+function rebuildRoomObjects(roomId){
+ const view=roomViews.get(roomId)
+ if(!view)return
+ const desired=index.roomObjects.get(roomId)||[]
+ const desiredById=new Map(desired.map(item=>[item.id,item]))
+ for(const [objId,ov] of [...objectViews.entries()]){
+  if(ov.roomId!==roomId)continue
+  const nextItem=desiredById.get(objId)
+  if(!nextItem||JSON.stringify(ov.item)!==JSON.stringify(nextItem)){
+   unmountObject(objId)
+  }
+ }
+ for(const item of desired){
+  if(objectViews.has(item.id))continue
+  const normalized=validateCatalogObject(item,view.model)
+  const objGroup=renderCatalogObject(assetCtx,view.g,normalized)
+  objectViews.set(item.id,{item:structuredClone(item),spec:normalized,g:objGroup,roomId})
+ }
+}
 function mountRoom(model){
  if(roomViews.has(model.id))return roomViews.get(model.id)
  const {id,x,z,yaw}=model
@@ -498,7 +628,7 @@ function mountRoom(model){
  for(const item of roomObjList){
   const normalized=validateCatalogObject(item,model)
   const objGroup=renderCatalogObject(assetCtx,g,normalized)
-  objectViews.set(item.id,{item,spec:normalized,g:objGroup,roomId:id})
+  objectViews.set(item.id,{item:structuredClone(item),spec:normalized,g:objGroup,roomId:id})
  }
  const view={model,g,spec,fabric,tag:null}
  roomViews.set(id,view)
@@ -718,20 +848,66 @@ function fit(reset=true){
  targetZoom=Math.min(1,(mobile()?14.6:18.5)/w,(mobile()?20.4:14.1)/d)
  if(!reset)targetZoom*=Math.min(1,10/((Math.abs(cos(aGoal))*d+Math.abs(sin(aGoal))*w)*sin(eGoal)+3*cos(eGoal)))
 }
-const layoutStore=createLayoutStore(()=>window.localStorage)
-const modeStates={desktop:null,portrait:null}
-let activeMode=null,collisionBannerActive=false
 const currentMode=()=>mobile()?'portrait':'desktop'
+function sameRoomLayout(a,b){
+ if(a.length!==b.length)return false
+ const map=new Map(a.map(r=>[r.id,r]))
+ return b.every(r=>{
+  const prev=map.get(r.id)
+  return !!prev&&prev.x===r.x&&prev.z===r.z
+ })
+}
+function updateBuildControls(){
+ const state=buildSession.getState()
+ const undoBtn=$('#undoBuild'),redoBtn=$('#redoBuild')
+ if(undoBtn)undoBtn.disabled=!state.canUndo
+ if(redoBtn)redoBtn.disabled=!state.canRedo
+}
+function syncWorldViews(nextWorld){
+ const nextIndex=indexWorld(nextWorld)
+ const prevRoomIds=new Set(roomViews.keys())
+ const nextRoomIds=new Set(nextIndex.rooms.keys())
+ studio=nextWorld
+ index=nextIndex
+ for(const id of prevRoomIds){
+  if(id===hubId)continue
+  if(!nextRoomIds.has(id))unmountRoom(id)
+ }
+ for(const model of studio.rooms){
+  if(model.id===hubId)continue
+  const existing=roomViews.get(model.id)
+  if(!existing){
+   mountRoom(model)
+  }else{
+   existing.model=model
+   existing.g.position.set(model.x,0,model.z)
+   existing.g.rotation.y=model.yaw
+   if(existing.tag){
+    existing.tag.textContent=roomName(model)
+    existing.tag.style.setProperty('--color',hex(roomAccent(model)))
+   }
+   rebuildRoomObjects(model.id)
+  }
+ }
+ const hv=roomViews.get(hubId)
+ if(hv)hv.model=index.hub
+ if(selectedObject&&!objectViews.has(selectedObject))closePanel()
+ if(focus&&!roomViews.has(focus))closePanel()
+ rebuild()
+ applyLighting()
+ updateBuildControls()
+}
 function restoreModeBanner(){
  collisionBannerActive=false
  const state=modeStates[activeMode]
  if(state?.statusMessage)banner(state.statusMessage)
+ else if(customStatusMessage&&!previewMode)banner(customStatusMessage)
  else if(edit)banner(EDIT_NOTICE)
  else banner('')
 }
 function updateDragCollisionBanner(blocked){
  const state=modeStates[activeMode]
- if(state?.statusMessage){
+ if(state?.statusMessage||(!previewMode&&customStatusMessage)){
   collisionBannerActive=false
   return
  }
@@ -758,19 +934,50 @@ function capturePreviewCoords(){
  return coords
 }
 function applySnapshotToScene(snapshot,extraCoords=null){
- const nextWorld=restoreLayout(createWorld(),snapshot)
- const nextIndex=indexWorld(nextWorld)
- for(const id of index.bridges.keys()){
-  const target=extraCoords?.get(id)??nextIndex.rooms.get(id)
+ const candidate=structuredClone(studio)
+ const candIndex=indexWorld(candidate)
+ const coords=new Map()
+ if(Array.isArray(snapshot?.rooms)){
+  for(const r of snapshot.rooms){
+   if(candIndex.bridges.has(r.id)&&Number.isFinite(r.x)&&Number.isFinite(r.z)){
+    coords.set(r.id,{x:r.x,z:r.z})
+   }
+  }
+ }
+ if(extraCoords){
+  for(const [id,pt] of extraCoords){
+   if(candIndex.bridges.has(id)&&Number.isFinite(pt?.x)&&Number.isFinite(pt?.z)){
+    coords.set(id,{x:pt.x,z:pt.z})
+   }
+  }
+ }
+ const placedIds=new Set([hubId])
+ for(const room of candidate.rooms){
+  const target=coords.get(room.id)
   if(!target)continue
-  const model=index.rooms.get(id)
-  const view=roomViews.get(id)
-  if(!model||!view)continue
-  model.x=target.x
-  model.z=target.z
-  view.g.position.set(model.x,0,model.z)
+  room.x=target.x
+  room.z=target.z
+  placedIds.add(room.id)
+ }
+ let resolved=relocateUnplacedCustomRooms(candidate,placedIds)
+ if(!resolved){
+  const fallbackIds=new Set([hubId,...['room-research','room-design','room-dev','room-lab'].filter(id=>candIndex.rooms.has(id))])
+  resolved=relocateUnplacedCustomRooms(candidate,fallbackIds)
+ }
+ if(!resolved||!validateWorldLayout(resolved).valid)return false
+ studio=resolved
+ index=indexWorld(studio)
+ for(const model of studio.rooms){
+  const view=roomViews.get(model.id)
+  if(!view)continue
+  view.model=model
+  if(model.id!==hubId)view.g.position.set(model.x,0,model.z)
  }
  rebuild()
+ buildSession.syncWorld(studio)
+ const state=modeStates[activeMode]
+ if(state&&!previewMode)state.snapshot=captureLayout(studio)
+ return true
 }
 function readLayout(){
  const mode=currentMode()
@@ -786,17 +993,63 @@ function readLayout(){
     statusMessage:PREVIEW_NOTICE
    }
   }else{
-   const loaded=layoutStore.load(mode)
-   state=modeStates[mode]={
-    snapshot:loaded.snapshot,
-    canSave:loaded.canSave,
-    dirty:loaded.needsSave,
-    statusMessage:loaded.message
+   const loaded=layoutStore.load(mode,studio)
+   if(loaded.protected&&hasCustomRooms(studio)){
+    state=modeStates[mode]={
+     snapshot:captureLayout(studio),
+     canSave:false,
+     dirty:false,
+     statusMessage:loaded.message
+    }
+   }else{
+    state=modeStates[mode]={
+     snapshot:loaded.snapshot,
+     canSave:loaded.canSave,
+     dirty:loaded.needsSave,
+     statusMessage:loaded.message
+    }
    }
   }
  }
  applySnapshotToScene(state.snapshot,previewMode?(state.previewCoords??previewInitialCoords):null)
  restoreModeBanner()
+}
+function persistBuildChange({roomsChanged=false}={}){
+ if(previewMode){
+  const state=modeStates[activeMode]
+  if(state)state.previewCoords=capturePreviewCoords()
+  banner(PREVIEW_NOTICE)
+  return false
+ }
+ let customOk=true
+ if(!customCanSave){
+  banner(customStatusMessage||CUSTOM_PROTECTED_NOTICE)
+  customOk=false
+ }else{
+  let res
+  try{
+   res=customWorldStore.save(studio)
+  }catch{
+   res={ok:false,saved:false,protected:false,reason:'write-failed',message:'自定义世界尚未保存，请检查浏览器存储后重试'}
+  }
+  if(res.ok){
+   customStatusMessage=''
+  }else{
+   if(res.protected)customCanSave=false
+   customStatusMessage=res.message||'自定义世界尚未保存，请检查浏览器存储后重试'
+   banner(customStatusMessage)
+   customOk=false
+  }
+ }
+ if(roomsChanged){
+  const state=modeStates[activeMode]
+  if(state){
+   state.snapshot=captureLayout(studio)
+   if(state.canSave)persist({force:true})
+   else if(customOk&&state.statusMessage)banner(state.statusMessage)
+  }
+ }
+ return customOk
 }
 function persist({force=false}={}){
  const state=modeStates[activeMode]
@@ -838,22 +1091,23 @@ function persist({force=false}={}){
  return false
 }
 function setMode(v){
- if(v&&(meeting||!settled)){banner('请先让成员回到工位，再移动房间',2600);return}
+ if(v&&(meeting||!settled)){banner(BUILD_BUSY_NOTICE,2600);return}
  cancelDrag()
  edit=v;document.body.classList.toggle('edit',v)
  if(!v)map.style.cursor=''
  $('[data-action=look]').classList.toggle('sel',!v);$('[data-action=edit]').classList.toggle('sel',v)
- $('#gather').hidden=v;$('#done').hidden=$('#backLayout').hidden=!v
+ $('#gather').hidden=v;$('#done').hidden=$('#backLayout').hidden=$('#buildBar').hidden=!v
  $('#hint').textContent=v?'拖动房间 · 滚轮缩放':'拖动旋转 · 滚轮缩放'
+ updateBuildControls()
  const state=modeStates[activeMode]
  collisionBannerActive=false
  if(v){
-  banner(state?.statusMessage||EDIT_NOTICE)
+  banner(state?.statusMessage||(!previewMode?customStatusMessage:'')||EDIT_NOTICE)
   fit();targetZoom*=.8;eGoal=.74
  }else{
   if(state&&!state.canSave)banner(state.statusMessage||'布局存档异常，本次无法保存')
   else if(state?.dirty)persist()
-  else banner(state?.statusMessage||'')
+  else banner(state?.statusMessage||(!previewMode?customStatusMessage:''))
   fit()
  }
 }
@@ -887,6 +1141,7 @@ function buttonList(roomId){
  ).join('')
 }
 const CATEGORY_LABEL={furniture:'家具',device:'设备',decor:'装饰'}
+const MOUNT_LABEL={floor:'地面',wall:'墙面'}
 function objectButtonList(roomId){
  const items=index.roomObjects.get(roomId)
  if(!items?.length)return ''
@@ -907,7 +1162,8 @@ function inspectObject(objectId){
  selected=null;selectedObject=objectId;focus=roomId
  const catLabel=CATEGORY_LABEL[spec.category]??spec.category
  const desc=spec.description||'可复用的模块化'+catLabel+'，支持随房间一起自由布置。'
- $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p><button class="cta" data-action="room:'+roomId+'">查看房间</button>'
+ const removeBtn=isCatalogAsset(spec.kind)?'<button class="cta danger" data-action="remove-object:'+htmlText(objectId)+'">移除物件</button>':''
+ $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p><div class="inspector-actions"><button class="cta" data-action="room:'+roomId+'">查看房间</button>'+removeBtn+'</div>'
  $('#inspector').hidden=false
  g.updateWorldMatrix(true,false)
  const pos=g.getWorldPosition(V())
@@ -938,7 +1194,8 @@ function inspect(id,isBot){
   const empty=model.theme==='workshop'
    ?'<p>自定义工坊 · 暂无常驻成员</p>'
    :'<p>当前房间暂无常驻成员</p>'
-  html='<h2>'+htmlText(roomName(model))+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':((list||empty)+objList))
+  const removeRoomBtn=!BUILT_IN_ROOM_IDS.has(id)?'<div class="inspector-actions"><button class="cta danger" data-action="remove-room:'+htmlText(id)+'">移除工坊</button></div>':''
+  html='<h2>'+htmlText(roomName(model))+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':((list||empty)+objList+removeRoomBtn))
  }
  $('#details').innerHTML=html;$('#inspector').hidden=false
  aGoal=Math.round(aGoal/tau)*tau+(meeting?0:model.yaw*.67);eGoal=isBot?.41:.53
@@ -950,13 +1207,31 @@ function inspect(id,isBot){
  if(mobile())goal.y-=Math.min(2.45,103/(scale*targetZoom))
 }
 const refreshInbox=bindInbox($('#idea-form'),$('#idea-list'),$('#idea-message'))
+const buildRoomSelect=$('#build-room-select')
+const buildAssetList=$('#build-asset-list')
+const buildMessage=$('#build-message')
+if(buildRoomSelect)buildRoomSelect.addEventListener('change',()=>{lastBuildRoomId=buildRoomSelect.value})
+function refreshBuildPanel(){
+ const movable=studio.rooms.filter(r=>r.id!==hubId)
+ buildRoomSelect.innerHTML=movable.map(r=>'<option value="'+htmlText(r.id)+'">'+htmlText(roomName(r))+'</option>').join('')
+ const preferred=movable.find(r=>r.id===lastBuildRoomId)
+  ??[...movable].reverse().find(r=>!BUILT_IN_ROOM_IDS.has(r.id))
+  ??movable[0]
+ if(preferred){buildRoomSelect.value=preferred.id;lastBuildRoomId=preferred.id}
+ buildMessage.textContent=''
+ buildAssetList.innerHTML=listAssets().map(spec=>
+  '<button type="button" data-action="place-asset:'+htmlText(spec.kind)+'">'+htmlText(spec.label)+'<small>'+htmlText(MOUNT_LABEL[spec.mount]??'')+' · '+htmlText(CATEGORY_LABEL[spec.category]??'')+'</small></button>'
+ ).join('')
+}
 function popup(kind){
  closePanel()
- const isInbox=kind==='inbox'
+ const isInbox=kind==='inbox',isBuild=kind==='build'
  $('#inbox').hidden=!isInbox
- $('#popup').hidden=isInbox
+ $('#build-panel').hidden=!isBuild
+ $('#popup').hidden=isInbox||isBuild
  if(isInbox)refreshInbox()
- else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞。木桥会随之连接，布局保存在本浏览器。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
+ else if(isBuild)refreshBuildPanel()
+ else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
  dialog.showModal()
  if(isInbox)$('#idea-form').elements.idea.focus()
 }
@@ -967,6 +1242,42 @@ document.addEventListener('click',e=>{
  if(cmd.startsWith('bot:'))inspect(cmd.slice(4),true)
  if(cmd.startsWith('object:'))inspectObject(cmd.slice(7))
  if(cmd.startsWith('room:'))inspect(cmd.slice(5),false)
+ if(cmd.startsWith('remove-room:')){
+  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);return}
+  const id=cmd.slice(12)
+  const res=buildSession.removeRoom(id)
+  if(!res.ok){banner(res.message,2800);return}
+  closePanel()
+  syncWorldViews(res.world)
+  if(persistBuildChange({roomsChanged:true}))banner('已移除工坊，进入布置空间可撤销恢复',2800)
+  return
+ }
+ if(cmd.startsWith('remove-object:')){
+  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);return}
+  const id=cmd.slice(14)
+  const res=buildSession.removeObject(id)
+  if(!res.ok){banner(res.message,2800);return}
+  closePanel()
+  syncWorldViews(res.world)
+  if(persistBuildChange({roomsChanged:false}))banner('已移除物件，进入布置空间可撤销恢复',2800)
+  return
+ }
+ if(cmd.startsWith('place-asset:')){
+  if(meeting||!settled){buildMessage.textContent=BUILD_BUSY_NOTICE;return}
+  const kind=cmd.slice(12)
+  const roomId=buildRoomSelect.value
+  const res=buildSession.addObject({roomId,kind})
+  if(!res.ok){buildMessage.textContent=res.message;return}
+  lastBuildRoomId=roomId
+  dialog.close()
+  syncWorldViews(res.world)
+  const targetRoom=index.rooms.get(roomId)
+  const assetSpec=objectViews.get(res.object.id)?.spec
+  if(persistBuildChange({roomsChanged:false})){
+   banner('已向「'+roomName(targetRoom)+'」放置「'+(assetSpec?.label??kind)+'」',2800)
+  }
+  return
+ }
  switch(cmd){
  case 'reset':fit();break
  case 'fit':fit(false);break
@@ -975,15 +1286,58 @@ document.addEventListener('click',e=>{
  case 'day':changeLight();break
  case 'look':if(edit)setMode(false);else fit();break
  case 'edit':setMode(true);break
+ case 'build-room':{
+  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  cancelDrag()
+  const res=buildSession.addRoom()
+  if(!res.ok){banner(res.message,3200);break}
+  lastBuildRoomId=res.room.id
+  syncWorldViews(res.world)
+  if(persistBuildChange({roomsChanged:true}))banner('已新建「'+res.room.name+'」，可拖动调整位置或放置物件',2800)
+  fit();targetZoom*=.8;eGoal=.74
+  break
+ }
+ case 'build-object':{
+  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  cancelDrag()
+  popup('build')
+  break
+ }
+ case 'undo-build':
+ case 'redo-build':{
+  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
+  cancelDrag()
+  const prevRooms=studio.rooms
+  const isUndo=cmd==='undo-build'
+  const res=isUndo?buildSession.undo():buildSession.redo()
+  if(!res.ok){updateBuildControls();banner(isUndo?'没有可撤销的操作':'没有可重做的操作',2000);break}
+  const roomsChanged=!sameRoomLayout(prevRooms,res.world.rooms)
+  syncWorldViews(res.world)
+  if(persistBuildChange({roomsChanged}))banner(isUndo?'已撤销上一步建造':'已重做建造操作',2000)
+  break
+ }
  case 'layout':{
-  if(meeting||!settled){banner('请先让成员回到工位，再移动房间',2600);break}
+  if(meeting||!settled){banner(BUILD_BUSY_NOTICE,2600);break}
   cancelDrag()
   const state=modeStates[activeMode]
   const hadNotice=!!state.statusMessage
-  const next=defaultSnapshot(activeMode)
-  applySnapshotToScene(next,previewMode?previewInitialCoords:null)
-  state.snapshot=next
-  if(previewMode)state.previewCoords=capturePreviewCoords()
+  if(hasCustomRooms(studio)){
+   const next=structuredClone(studio)
+   applyLayout(indexWorld(next),activeMode==='portrait')
+   if(!validateWorldLayout(next).valid){
+    banner('自定义工坊占用了默认位置，请先移开或移除后再恢复布局',3200)
+    break
+   }
+   syncWorldViews(next)
+   buildSession.syncWorld(studio)
+   state.snapshot=captureLayout(studio)
+   if(previewMode)state.previewCoords=capturePreviewCoords()
+  }else{
+   const next=defaultSnapshot(activeMode)
+   applySnapshotToScene(next,previewMode?previewInitialCoords:null)
+   state.snapshot=next
+   if(previewMode)state.previewCoords=capturePreviewCoords()
+  }
   if(!edit)setMode(true)
   else{fit();targetZoom*=.8;eGoal=.74}
   collisionBannerActive=false
@@ -1085,6 +1439,7 @@ function recordDraggedState(target,startRoom,notifyUnsaved=false){
  const state=modeStates[activeMode]
  if(!state||!target||!startRoom)return false
  const changed=target.model.x!==startRoom.x||target.model.z!==startRoom.z
+ if(changed&&validateWorldLayout(studio).valid)buildSession.syncWorld(studio)
  if(previewMode){
   state.previewCoords=capturePreviewCoords()
   state.dirty=false
@@ -1122,11 +1477,25 @@ function release(e){
  }
  if(drag.target){
   const hadCollision=collisionBannerActive
+  const movedId=drag.target.model.id
   const changed=recordDraggedState(drag.target,drag.startRoom,e.type!=='pointerup')
   const state=modeStates[activeMode]
   if(changed){
-   if(e.type==='pointerup'&&state?.canSave)persist()
-   else if(state?.statusMessage)banner(state.statusMessage)
+   if(e.type==='pointerup'&&state?.canSave){
+    persist()
+    if(!previewMode&&customCanSave&&!BUILT_IN_ROOM_IDS.has(movedId)){
+     try{
+      const cRes=customWorldStore.save(studio)
+      if(!cRes.ok){
+       if(cRes.protected)customCanSave=false
+       customStatusMessage=cRes.message||customStatusMessage
+       banner(customStatusMessage)
+      }else{
+       customStatusMessage=''
+      }
+     }catch{}
+    }
+   }else if(state?.statusMessage)banner(state.statusMessage)
   }
   if(hadCollision)restoreModeBanner()
  }
@@ -1134,7 +1503,7 @@ function release(e){
 }
 map.onpointerup=map.onpointercancel=release
 window.addEventListener('resize',layout)
-layout();fit();updateCamera(1)
+layout();fit();updateCamera(1);updateBuildControls()
 function draw(t){
  if(t-now<24){requestAnimationFrame(draw);return}let d=Math.min(.4,Math.max(.001,(t-now)/1000));now=t;clock+=d
  const done=animateBots(clock,d)

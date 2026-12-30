@@ -344,3 +344,73 @@ test('storage access failure, read exception, and write failure are handled safe
   assert.throws(() => writeStore.save(badWorld))
   assert.equal(memWriteFail.writes.length, writeCountBefore)
 })
+
+test('saving custom workshop in vacated built-in slot succeeds and supports validateLayout: false merge', () => {
+  const mem = createMemoryStorage({ [INBOX_KEY]: 'keep-me' })
+  const store = createCustomWorldStore(() => mem.storage)
+
+  const movedWorld = createWorld()
+  const movedIndex = indexWorld(movedWorld)
+  const research = movedWorld.rooms.find(r => r.id === 'room-research')
+  research.x = 0
+  research.z = -8
+
+  const customRoom = {
+    id: 'room-custom-1',
+    theme: 'workshop',
+    name: '工坊 1',
+    x: -5.48,
+    z: -4.29,
+    yaw: 0,
+    width: 4.4,
+    depth: 3.2,
+    wallSide: 'right',
+    wall: 0xdde5ef,
+    accent: 0x5c85b5
+  }
+  const anchor = computeBridgeAnchor(customRoom, movedIndex.hub)
+  movedWorld.rooms.push(customRoom)
+  movedWorld.bridges.push({
+    id: 'bridge-room-custom-1',
+    fromId: customRoom.id,
+    toId: movedIndex.hub.id,
+    gate: { x: anchor.gate.x, z: anchor.gate.z },
+    approach: { x: anchor.approach.x, z: anchor.approach.z }
+  })
+  assert.equal(validateWorldLayout(movedWorld).valid, true)
+
+  const saved = store.save(movedWorld)
+  assert.equal(saved.ok, true)
+  assert.equal(saved.saved, true)
+  assert.equal(saved.protected, false)
+
+  const payload = JSON.parse(mem.data.get(CUSTOM_WORLD_KEY))
+  assert.equal(payload.rooms.length, 1)
+  assert.equal(payload.rooms[0].x, -5.48)
+  assert.equal(payload.rooms[0].z, -4.29)
+
+  // Default merge against default baseWorld still rejects overlap
+  assert.throws(() => mergeCustomWorld(createWorld(), payload), /layout conflicts/i)
+
+  // Structural merge with validateLayout: false succeeds so layout layer can restore coordinates
+  const structural = mergeCustomWorld(createWorld(), payload, { validateLayout: false })
+  assert.equal(structural.rooms.some(r => r.id === 'room-custom-1'), true)
+  assert.equal(structural.bridges.some(b => b.fromId === 'room-custom-1'), true)
+
+  // Store load with validateLayout: false succeeds without entering protected state
+  const freshStore = createCustomWorldStore(() => mem.storage)
+  const loaded = freshStore.load(createWorld(), { validateLayout: false })
+  assert.equal(loaded.source, 'storage')
+  assert.equal(loaded.protected, false)
+  assert.equal(loaded.canSave, true)
+  assert.equal(loaded.world.rooms.some(r => r.id === 'room-custom-1'), true)
+
+  // Full merge against moved baseWorld passes default layout validation too
+  const movedBase = createWorld()
+  const baseResearch = movedBase.rooms.find(r => r.id === 'room-research')
+  baseResearch.x = 0
+  baseResearch.z = -8
+  const mergedOnMoved = mergeCustomWorld(movedBase, payload)
+  assert.equal(validateWorldLayout(mergedOnMoved).valid, true)
+  assert.equal(mem.data.get(INBOX_KEY), 'keep-me')
+})

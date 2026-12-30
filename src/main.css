@@ -31,6 +31,25 @@ h2{font-size:24px;letter-spacing:-.7px;margin:0 0 16px}p{color:var(--faint);font
 .person{display:flex;justify-content:start;gap:13px;padding:12px 0;width:100%;border-bottom:1px solid var(--stroke);font-size:15px}.person small{margin-left:auto}.person:last-child{border:0}
 .mini{display:inline-grid;background:var(--m);width:38px;height:30px;border-radius:12px;place-items:center;box-shadow:inset 0 -3px 1px #3b0e001c}
 .mini:before{content:'• •';font:bold 15px/19px Arial;color:#c9ffff;background:#232b33;width:29px;height:19px;border-radius:7px;text-align:center}.state{padding:12px;background:#9d927819;border-radius:14px;font-size:14px;margin:16px 0}
+button:disabled{opacity:.42;cursor:not-allowed;color:var(--faint)}button:disabled:hover{color:var(--faint);background:transparent}button:disabled:active{scale:1}
+#buildBar{position:absolute;left:50%;bottom:60px;transform:translateX(-50%);gap:4px;padding:5px;white-space:nowrap;max-width:calc(100vw - 24px)}
+#buildBar button{height:34px;padding:0 13px;border-radius:20px;font-size:13px;font-weight:600;color:var(--ink)}
+#buildBar i{width:1px;height:18px;background:var(--stroke);margin:0 4px}
+#buildBar button:hover:not(:disabled){background:#a7a79a1e;color:#f36324}
+.cta.danger{background:transparent;color:#c4442b;border:1px solid #c4442b55;margin-left:8px}.cta.danger:hover{background:#c4442b14;color:#a9321b}
+body.night .cta.danger{color:#ff9a85;border-color:#ff9a8555}body.night .cta.danger:hover{background:#ff9a851c;color:#ffc0b2}
+.build-field{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 0 10px;font-size:14px;font-weight:600}
+.build-field select{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:12px;border:1px solid var(--stroke);background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+.build-field select:focus{outline:2px solid #ffa14c;outline-offset:2px}
+#build-message{margin:4px 0 10px;font-size:13px;color:#c4442b}
+body.night #build-message{color:#ff9a85}
+#build-message:empty{display:none}
+.build-assets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.build-assets button{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:10px 12px;border-radius:14px;border:1px solid var(--stroke);background:var(--paper);font-size:14px;font-weight:600;text-align:left;white-space:normal}
+.build-assets button small{font-size:12px;font-weight:400;color:var(--faint)}
+.build-assets button:hover{background:var(--panel);border-color:#ff883f;color:#f36324}
+.build-hint{display:block;margin-top:8px;font-size:12px;line-height:1.5;color:var(--faint)}
+.inspector-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.inspector-actions .cta{margin:0}
 #loading{position:fixed;inset:0;display:grid;place-items:center;background:var(--paper);z-index:12;color:var(--faint)}
 #idea-form textarea{display:block;width:100%;resize:vertical;font:inherit;font-size:16px;line-height:1.5;color:inherit;background:var(--paper);border:1px solid var(--stroke);border-radius:14px;padding:12px;user-select:text}
 #idea-form textarea:focus{outline:2px solid #ffa14c;outline-offset:2px}
@@ -58,9 +77,10 @@ footer{bottom:max(14px,env(safe-area-inset-bottom));left:13px;right:13px;height:
 #banner{top:116px;font-size:12px;padding:7px 10px;white-space:normal;width:max-content;max-width:92vw}
 #inspector{top:auto;bottom:72px;transform:none;left:4%;width:auto;padding:17px 21px;max-height:37vh}#details h2{margin:0 0 5px;font-size:20px}#details p{font-size:14px;margin:5px 0}#details .state{margin:8px 0;padding:8px}#details .cta{margin:4px 0}
 .edit footer .info,.edit footer .zoom{visibility:hidden}.edit .actions{left:50%;transform:translateX(-50%)}
+#buildBar{bottom:50px;padding:4px;gap:2px}#buildBar button{height:32px;padding:0 10px;font-size:12px}#buildBar i{margin:0 2px}
 }
 @media(max-width:365px){.zoom #pct,.zoom i,.tools [data-action="team"] .ico{display:none}}
-@media(max-height:550px){header{top:8px}footer{bottom:8px}header nav{top:0}.tools [data-action="team"]{display:none}.actions button{height:38px}#banner{top:56px}}
+@media(max-height:550px){header{top:8px}footer{bottom:8px}header nav{top:0}.tools [data-action="team"]{display:none}.actions button{height:38px}#banner{top:56px}#buildBar{bottom:46px}}
 @media(max-height:550px) and (max-width:490px){header nav{top:44px}#banner{top:100px}}
 
 body{color:var(--ink)}body.night .bar .sel{background:#111726;color:white}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { createLayoutStore } from '../src/layout-store.js'
 import { createWorld, indexWorld, applyLayout } from '../src/world.js'
 import { captureLayout, restoreLayout } from '../src/layout-snapshot.js'
+import { computeBridgeAnchor, validateWorldLayout } from '../src/world-geometry.js'
 
 const DESKTOP_OLD = 'self-studio-3d-v2'
 const DESKTOP_NEW = 'self.os.layout.v1.desktop'
@@ -613,4 +614,171 @@ test('save handles temporary getStorage failure and succeeds on retry', () => {
   assert.equal(retried.saved, true)
   assert.equal(mem.writes.length, 1)
   assert.deepEqual(assertSnapshotSchema(mem.data.get(DESKTOP_NEW)), captureLayout(updatedWorld))
+})
+
+function makeWorldWithCustomRoom(x = 0, z = -7.8) {
+  const world = createWorld()
+  const idx = indexWorld(world)
+  const room = {
+    id: 'room-custom-1',
+    theme: 'workshop',
+    name: '工坊 1',
+    x,
+    z,
+    yaw: 0,
+    width: 4.4,
+    depth: 3.2,
+    wallSide: 'right',
+    wall: 0xdde5ef,
+    accent: 0x5c85b5
+  }
+  const anchor = computeBridgeAnchor(room, idx.hub)
+  world.rooms.push(room)
+  world.bridges.push({
+    id: 'bridge-room-custom-1',
+    fromId: room.id,
+    toId: idx.hub.id,
+    gate: { x: anchor.gate.x, z: anchor.gate.z },
+    approach: { x: anchor.approach.x, z: anchor.approach.z }
+  })
+  return world
+}
+
+test('saves and reloads multi-room layout including custom room when baseWorld is provided', () => {
+  const mem = createMemoryStorage({ [INBOX_KEY]: INBOX_SAMPLE })
+  const store = createLayoutStore(() => mem.storage)
+
+  const world = makeWorldWithCustomRoom(0, -8.5)
+  world.rooms.find(r => r.id === 'room-research').x = -6.8
+  world.rooms.find(r => r.id === 'room-design').x = 6.8
+  world.rooms.find(r => r.id === 'room-custom-1').x = 0.5
+  world.rooms.find(r => r.id === 'room-custom-1').z = -9.0
+
+  const saved = store.save('desktop', world)
+  assert.equal(saved.ok, true)
+  assert.equal(saved.saved, true)
+
+  const stored = JSON.parse(mem.data.get(DESKTOP_NEW))
+  assert.equal(stored.rooms.length, 5)
+
+  const baseWithCustom = makeWorldWithCustomRoom(0, -7.8)
+  const freshStore = createLayoutStore(() => mem.storage)
+  const loaded = freshStore.load('desktop', baseWithCustom)
+  assert.equal(loaded.source, 'storage')
+  assert.equal(loaded.canSave, true)
+  assert.equal(loaded.protected, false)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-research').x, -6.8)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-design').x, 6.8)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-custom-1').x, 0.5)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-custom-1').z, -9.0)
+  assert.equal(mem.data.get(INBOX_KEY), INBOX_SAMPLE)
+})
+
+test('valid 4-island snapshot overlays cleanly onto baseWorld with new custom room without error or write', () => {
+  const fourIslandSnap = makeSnapshot(false, DESKTOP_SAMPLE)
+  const mem = createMemoryStorage({
+    [DESKTOP_NEW]: JSON.stringify(fourIslandSnap),
+    [INBOX_KEY]: INBOX_SAMPLE
+  })
+  const baseWithCustom = makeWorldWithCustomRoom(0, -8.2)
+  const beforeBase = structuredClone(baseWithCustom)
+  const store = createLayoutStore(() => mem.storage)
+  const loaded = store.load('desktop', baseWithCustom)
+
+  assert.deepEqual(baseWithCustom, beforeBase)
+  assert.equal(loaded.source, 'storage')
+  assert.equal(loaded.canSave, true)
+  assert.equal(loaded.protected, false)
+  assert.equal(loaded.needsSave, false)
+  assert.equal(mem.writes.length, 0)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-research').x, -7)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-research').z, -5)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-custom-1').x, 0)
+  assert.equal(loaded.world.rooms.find(r => r.id === 'room-custom-1').z, -8.2)
+  assert.equal(loaded.snapshot.rooms.length, 5)
+  assert.equal(mem.data.get(INBOX_KEY), INBOX_SAMPLE)
+})
+
+test('custom-room baseWorld still protects against unknown IDs, missing built-ins, and collisions', () => {
+  const validDesktop = makeSnapshot(false, DESKTOP_SAMPLE)
+  const badWithCustom = [
+    // Unknown room ID
+    JSON.stringify({
+      version: 1,
+      rooms: [...validDesktop.rooms, { id: 'room-ghost', x: 0, z: -8 }]
+    }),
+    // Duplicate room ID
+    JSON.stringify({
+      version: 1,
+      rooms: [...validDesktop.rooms, validDesktop.rooms[0]]
+    }),
+    // Missing built-in island
+    JSON.stringify({
+      version: 1,
+      rooms: [...validDesktop.rooms.slice(0, 3), { id: 'room-custom-1', x: 0, z: -8 }]
+    }),
+    // Explicit 5-room snapshot where custom room collides with room-research at (-5.48, -4.29)
+    JSON.stringify({
+      version: 1,
+      rooms: [
+        ...captureLayout(createWorld()).rooms,
+        { id: 'room-custom-1', x: -5.48, z: -4.29 }
+      ]
+    })
+  ]
+
+  for (const raw of badWithCustom) {
+    const baseWithCustom = makeWorldWithCustomRoom(0, -8.2)
+    const mem = createMemoryStorage({ [DESKTOP_NEW]: raw, [INBOX_KEY]: INBOX_SAMPLE })
+    const store = createLayoutStore(() => mem.storage)
+    const loaded = store.load('desktop', baseWithCustom)
+
+    assert.equal(loaded.protected, true, 'should protect for ' + raw)
+    assert.equal(loaded.canSave, false)
+    assert.equal(mem.writes.length, 0)
+    assert.equal(mem.data.get(DESKTOP_NEW), raw)
+    assert.equal(store.save('desktop', baseWithCustom).protected, true)
+    assert.equal(mem.data.get(INBOX_KEY), INBOX_SAMPLE)
+    // Protected fallback still retains valid custom room without losing data.
+    assert.equal(loaded.world.rooms.some(r => r.id === 'room-custom-1'), true)
+    assert.equal(validateWorldLayout(loaded.world).valid, true)
+  }
+})
+
+test('desktop custom workshop at (0,-7.8) auto-relocates on portrait load without entering protected state', () => {
+  // Case 1: portrait has no saved layout yet
+  const emptyMem = createMemoryStorage({ [INBOX_KEY]: INBOX_SAMPLE })
+  const baseWithDesktopCustom = makeWorldWithCustomRoom(0, -7.8)
+  const before = structuredClone(baseWithDesktopCustom)
+  const emptyLoaded = createLayoutStore(() => emptyMem.storage).load('portrait', baseWithDesktopCustom)
+
+  assert.deepEqual(baseWithDesktopCustom, before)
+  assert.equal(emptyLoaded.canSave, true)
+  assert.equal(emptyLoaded.protected, false)
+  assert.equal(emptyLoaded.world.rooms.some(r => r.id === 'room-custom-1'), true)
+  assert.equal(emptyLoaded.world.bridges.some(b => b.fromId === 'room-custom-1'), true)
+  assert.equal(validateWorldLayout(emptyLoaded.world).valid, true)
+  assert.equal(emptyLoaded.snapshot.rooms.length, 5)
+  assert.equal(emptyMem.writes.length, 0)
+  assert.equal(emptyMem.data.get(INBOX_KEY), INBOX_SAMPLE)
+
+  // Case 2: portrait has only an old 4-island v1 snapshot
+  const portraitFourSnap = makeSnapshot(true, PORTRAIT_SAMPLE)
+  const memWithFour = createMemoryStorage({
+    [PORTRAIT_NEW]: JSON.stringify(portraitFourSnap),
+    [INBOX_KEY]: INBOX_SAMPLE
+  })
+  const overlayLoaded = createLayoutStore(() => memWithFour.storage).load('portrait', baseWithDesktopCustom)
+
+  assert.equal(overlayLoaded.source, 'storage')
+  assert.equal(overlayLoaded.canSave, true)
+  assert.equal(overlayLoaded.protected, false)
+  assert.equal(overlayLoaded.world.rooms.some(r => r.id === 'room-custom-1'), true)
+  assert.equal(overlayLoaded.world.bridges.some(b => b.fromId === 'room-custom-1'), true)
+  assert.equal(overlayLoaded.world.rooms.find(r => r.id === 'room-research').x, -4)
+  assert.equal(overlayLoaded.world.rooms.find(r => r.id === 'room-research').z, -8)
+  assert.equal(validateWorldLayout(overlayLoaded.world).valid, true)
+  assert.equal(overlayLoaded.snapshot.rooms.length, 5)
+  assert.equal(memWithFour.writes.length, 0)
+  assert.equal(memWithFour.data.get(INBOX_KEY), INBOX_SAMPLE)
 })

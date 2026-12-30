@@ -12,6 +12,13 @@
 </header>
 <div id="banner" hidden></div>
 <footer>
+<div id="buildBar" class="bar" role="toolbar" aria-label="建造工具" hidden>
+<button data-action="build-room">+ 工坊</button>
+<button data-action="build-object">+ 物件</button>
+<i></i>
+<button id="undoBuild" data-action="undo-build" disabled>撤销</button>
+<button id="redoBuild" data-action="redo-build" disabled>重做</button>
+</div>
 <div class="info"><button data-action="help" data-i="help">操作指南</button><span id="hint">拖动旋转 · 滚轮缩放</span></div>
 <div class="actions">
 <button id="gather" data-action="gather" data-i="bell">召集开会</button>
@@ -35,6 +42,16 @@
   </div>
   <p id="idea-message" role="status"></p>
   <ul id="idea-list" aria-label="已保存的想法"></ul>
+</section>
+<section id="build-panel" hidden>
+  <h2>放置物件</h2>
+  <label class="build-field" for="build-room-select">
+    <span>目标房间</span>
+    <select id="build-room-select"></select>
+  </label>
+  <p id="build-message" role="status"></p>
+  <div id="build-asset-list" class="build-assets" role="group" aria-label="选择物件"></div>
+  <small class="build-hint">自动寻找房间内无碰撞空位，放置后可撤销或移除。</small>
 </section>
 </dialog>
 <div id="loading">正在搭建工作室…</div>
