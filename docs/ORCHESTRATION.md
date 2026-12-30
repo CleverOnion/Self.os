@@ -118,7 +118,9 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 ## 当前规划器交接快照
 
-- 2026-12-30 已由 Codex 主会话接手。主会话负责规划、验收和集成，Developer 与独立 Reviewer 分别使用 Codex Medium。
-- P1.7 已验收，NA-01 为 `48ddc15`，NA-02 为 `2b1a199`。独立复审通过，131 项测试、构建与隔离浏览器派遣和会议验证通过。
-- P1.8 已完成（VA-01 `96e94c6`，VA-02 见[验收记录](superpowers/plans/2026-12-30-p1-8-world-acceptance.md)）。133 项测试与构建通过，Phase 1 收官。
-- Phase 2 从 `8904037` 切出 `phase2/agent-runtime`，已完成 [P2-00 只读接入审查](ROADMAP.md#p2-00-接入审查)。下一步确定第一项真实任务和授权边界，再编写任务书。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件。
+- 2026-12-30 23:00 起因 Codex 触发会话额度上限（预计 `00:22` 重置），主会话按 D09 备用协议由 Antigravity `gemini-4-neon` 接管；额度恢复后 Codex 可随时反向接手。
+- **Phase 2 · 火花本地运行时（RT-01 ~ RT-03）已全部验收并通过本地 fast-forward 合入 `main`**（尚未推送 `origin/main`）：
+  - RT-01（`38096db`）：Codex Medium 实现与独立复审（R1 发现末批写失败版本冲突，引入 `storageBlocked` 后 R2 `APPROVED`）。
+  - RT-02（`9dadd6d`）：Codex 达限后停止原 worker，按 D09 备用由 Gemini Helium Medium 实现、Gemini Neon Medium 独立复审（R1 查出 `?preview=1` 隔离、硬编码房间/工位、非运行态 3D 动作与工位指示 3 项阻塞，修复补测后 R2 `APPROVED`）。
+  - RT-03：完成真实进程无网页运行/暂停跨重启/强杀续跑/结果唯一/取消跨重启验收（`458 / 453 / 139`），以及隔离浏览器双页同步、开会并行、断线重连、`?preview=1` 与静态版零请求、桌面与 `390×844` 夜间竖屏验收；全量 `npm.cmd run check` 159/159 通过，控制台零错误。
+- 下一步：等待用户确认是否体验 `npm.cmd run studio`（`http://127.0.0.1:5174/`）、是否将 Phase 2 首项成果推送到 `origin/main`，并讨论 Phase 2 后续任务或进入 Phase 3（感知与记忆）。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
