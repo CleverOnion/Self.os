@@ -280,3 +280,76 @@ test('validateRoomObjects checks floor overlaps, desk overlaps, wall exemption, 
   assert.equal(deskRes.valid, false)
   assert.deepEqual(deskRes.conflicts, [{ type: 'overlap', objectId: 'obj-tm', otherId: 'station-ws-main' }])
 })
+
+test('validateCatalogObject validates optional binding field and keeps normalized binding isolated', () => {
+  const omitted = validateCatalogObject({ id: 'b-omit', kind: 'workbench', x: 0, z: 0 }, defaultRoom)
+  assert.equal(omitted.binding, null)
+
+  const undef = validateCatalogObject({ id: 'b-undef', kind: 'workbench', x: 0, z: 0, binding: undefined }, defaultRoom)
+  assert.equal(undef.binding, null)
+
+  const explicitNull = validateCatalogObject({ id: 'b-null', kind: 'terminal', x: 0, z: 0, binding: null }, defaultRoom)
+  assert.equal(explicitNull.binding, null)
+
+  for (const app of ['inbox', 'notes', 'experiment']) {
+    const inputBinding = { app }
+    const item = { id: `b-${app}`, kind: 'workbench', x: 0, z: 0, binding: inputBinding }
+    const normalized = validateCatalogObject(item, defaultRoom)
+    assert.deepEqual(normalized.binding, { app })
+    assert.notEqual(normalized.binding, inputBinding)
+
+    // Mutating input or output must not affect each other
+    inputBinding.app = 'mutated'
+    assert.deepEqual(normalized.binding, { app })
+
+    const roundtrip = validateCatalogObject(normalized, defaultRoom)
+    assert.deepEqual(roundtrip.binding, { app })
+    assert.notEqual(roundtrip.binding, normalized.binding)
+  }
+
+  // Null-prototype plain object with only own 'app' key is accepted and normalized to fresh object
+  const nullProtoBinding = Object.create(null)
+  nullProtoBinding.app = 'notes'
+  const nullProtoRes = validateCatalogObject({ id: 'b-np', kind: 'poster', x: 0, binding: nullProtoBinding }, defaultRoom)
+  assert.deepEqual(nullProtoRes.binding, { app: 'notes' })
+
+  // Inherited app via prototype chain must be rejected
+  const protoApp = Object.create({ app: 'notes' })
+  // Own __proto__ key must be rejected
+  const ownProtoKey = {}
+  Object.defineProperty(ownProtoKey, '__proto__', { value: 'notes', enumerable: true })
+
+  class CustomBinding {
+    constructor(app) { this.app = app }
+  }
+
+  const badBindings = [
+    'inbox',
+    123,
+    true,
+    [],
+    ['inbox'],
+    {},
+    { app: 'unknown' },
+    { app: '' },
+    { app: 'toString' },
+    { app: '__proto__' },
+    { app: 'constructor' },
+    { app: 'hasOwnProperty' },
+    { app: 1 },
+    { app: null },
+    { app: 'inbox', extra: true },
+    { app: 'inbox', extra: undefined },
+    protoApp,
+    ownProtoKey,
+    new CustomBinding('inbox'),
+    new Date()
+  ]
+
+  for (const bad of badBindings) {
+    assert.throws(
+      () => validateCatalogObject({ id: 'b-bad', kind: 'workbench', x: 0, z: 0, binding: bad }, defaultRoom),
+      /Invalid asset: binding/
+    )
+  }
+})

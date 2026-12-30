@@ -12,6 +12,7 @@ const DEFAULT_DESK_WIDTH = 2.0
 const DEFAULT_DESK_DEPTH = 1.0
 const OVERLAP_TOLERANCE = 0.02
 const EPS = 1e-9
+const BINDING_APP_IDS = new Set(['inbox', 'notes', 'experiment'])
 
 function deepFreeze(value) {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -131,6 +132,21 @@ function check(ok, message) {
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function isStrictPlainObject(value) {
+  if (!isPlainObject(value)) return false
+  const proto = Object.getPrototypeOf(value)
+  return proto === Object.prototype || proto === null
+}
+
+function validateBinding(value) {
+  if (value === undefined || value === null) return null
+  check(isStrictPlainObject(value), 'binding')
+  const keys = Object.keys(value)
+  check(keys.length === 1 && keys[0] === 'app' && Object.hasOwn(value, 'app'), 'binding')
+  check(typeof value.app === 'string' && BINDING_APP_IDS.has(value.app), 'binding')
+  return { app: value.app }
 }
 
 function inRange(value, min, max) {
@@ -294,6 +310,8 @@ export function validateCatalogObject(item, room) {
     check(inRange(z, minZ, maxZ), 'wall z out of back wall range')
   }
 
+  const binding = validateBinding(item.binding)
+
   return {
     id: item.id,
     kind: spec.kind,
@@ -313,7 +331,8 @@ export function validateCatalogObject(item, room) {
     art,
     color,
     accent,
-    description
+    description,
+    binding
   }
 }
 
