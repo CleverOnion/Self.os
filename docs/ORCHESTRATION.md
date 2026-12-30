@@ -12,8 +12,8 @@ Self.os 使用本机 Orca 作为研发编排中心，将规划、编码、独立
   ▼
 Orca 编排中心（任务分发 · 会话管理 · 工作树隔离 · 浏览器验收）
   ├── Planner（规划与架构）   首选 Codex (gpt-6.3-astra) ｜ 备用 Antigravity (gemini-4-neon)
-  ├── Developer（实现与测试） 首选 Antigravity (gemini-helium) ｜ 备用其他可用编码模型
-  ├── Reviewer（独立审查）    首选 Codex (gpt-6.3-astra) ｜ 备用 Antigravity 独立会话 (gemini-4-neon, effort medium)
+  ├── Developer（实现与测试） Codex Medium
+  ├── Reviewer（独立审查）    独立 Codex Medium
   └── Tester（自动化与实测）  npm.cmd run check + Orca 内置浏览器验收
 ```
 
@@ -28,6 +28,8 @@ Orca 编排中心（任务分发 · 会话管理 · 工作树隔离 · 浏览器
 
 ## 角色协议
 
+2026-12-30 起按用户要求，编码与独立审查子会话都显式指定 Codex Medium，核对回执及交付中的实际配置。避免额度消耗过快，禁止子会话使用 High 及以上档位。旧会话若为 High，另建 Medium 会话接手。此设置优先于 D09 的历史模型选择。
+
 ### 1. Planner（规划器 / 编排协调者）
 
 - **职责**：维护产品目标、架构边界与里程碑拆分；起草自包含的任务书（含目标、允许写入文件、禁止改动范围、验收标准与测试样例）；通过 Orca 派发 Developer 与 Reviewer；协调修复闭环、浏览器实测、提交集成与文档更新。
@@ -38,13 +40,13 @@ Orca 编排中心（任务分发 · 会话管理 · 工作树隔离 · 浏览器
 
 - **职责**：核对分支、起点提交和任务书；严格限定在任务书允许的文件范围内执行 Superpowers TDD（先写失败测试 -> 最小实现 -> `npm.cmd run check`）；按需要完成自测；交付改动摘要、命令结果、未验证项与风险，随后停止写入。
 - **权限**：只读写任务书白名单内的源码与测试文件；不得改写项目文档、状态页、无关模块，不切分支、不合并主分支、不启动 Ralph。
-- **模型选择**：首选 Antigravity 中的 Gemini Helium（`antigravity` / `gemini-helium`）。
+- **模型选择**　Codex Medium。
 
 ### 3. Reviewer（独立审查者）
 
 - **职责**：在独立会话中只读审查 Developer 留下的真实 `git diff`、新增文件与测试覆盖；对照任务书逐项核对边界条件与对抗用例；独立复跑 `npm.cmd run check` 及额外专项校验；给出明确结论（通过 / 需修复清单，含文件行号、复现步骤与期望结果）。
 - **权限**：**严格只读**，不直接修改源码、测试或文档。
-- **模型选择**：首选 Codex（`codex` / `gpt-6.3-astra`）；当 Codex 不可用时，按用户确认的**方案 A**由新的独立 Antigravity 会话（`antigravity` / `gemini-4-neon`，`--effort medium`）执行首轮独立审查。若首轮仅提出 1–2 项范围明确的小修复，修复后的复审可由当前 Planner 主会话直接核对 `git diff`、复跑测试与浏览器验证，避免重复消耗独立 Reviewer 额度。
+- **模型选择**　使用独立 Codex Medium 会话。
 
 ## 标准编排循环
 
@@ -52,7 +54,7 @@ Orca 编排中心（任务分发 · 会话管理 · 工作树隔离 · 浏览器
 Planner 制定任务书与干净基线
   │
   ▼
-Orca 派发 Developer（--agent antigravity --model gemini-helium）
+Orca 派发 Developer（--agent codex --model gpt-6.3-astra --effort medium）
   │
   ▼
 Developer 按 TDD 实现、测试并交付（worker_done）
@@ -71,15 +73,15 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
    ```powershell
    & $env:ORCA_CLI_COMMAND orchestration worker-start --environment local `
      --worktree "id:50a3443f-db56-4807-9cb1-4581a95479f9::F:/code/new/Self.os" `
-     --agent antigravity --model gemini-helium `
+     --agent codex --model gpt-6.3-astra --effort medium `
      --task-title "<TASK-ID>: <简短标题>" `
      --spec-file "<绝对路径-spec.txt>" --json
    ```
-2. **派发独立只读 Reviewer**（Codex 额度充足时将 `--agent` / `--model` 换为 `codex` / `gpt-6.3-astra`；备用默认方案 A 为 `gemini-4-neon` + `--effort medium`）：
+2. **派发独立只读 Reviewer**
    ```powershell
    & $env:ORCA_CLI_COMMAND orchestration worker-start --environment local `
      --worktree "id:50a3443f-db56-4807-9cb1-4581a95479f9::F:/code/new/Self.os" `
-     --agent antigravity --model gemini-4-neon --effort medium `
+     --agent codex --model gpt-6.3-astra --effort medium `
      --task-title "<TASK-ID>-Review: 独立审查" `
      --spec-file "<绝对路径-review-spec.txt>" --json
    ```
@@ -116,15 +118,6 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 ## 当前规划器交接快照
 
-- **更新时间**：2026-12-30
-- **交出方 Planner**：Antigravity · Gemini Neon（高推理）
-- **预期接手方**：当前值班 Planner（持续自主推进至 Phase 1 完成）或 Codex · GPT-6.3-Astra
-- **工作目录与分支**：`F:\code\new\Self.os` · `phase1/agent-navigation`（`main` 已合入 P1.6 并统一署名 `CleverOnion`，推送 `origin/main`）
-- **当前最新功能提交**：`06481af`（P1.6 已合入 `main` 并推送 `origin/main`）
-- **本次规划与编排已完成事项**：
-  1. 完成 **P1.6（为物品绑定真实功能）** 全部两项（OB-01 `73f4adb` + OB-02 `06481af`），119/119 测试与构建通过、独立审查全过、隔离浏览器完成迷宫调参策略对比截屏与持久化、便签 XSS 防护、收件箱直达与弹窗互斥实测，已 fast-forward 合入 `main` 并推送 `origin/main`。
-  2. 按用户要求将页面标题与工作室名称从「阿屿」统一更新为 **`CleverOnion`**。
-  3. 完成 **P1.7（成员寻路与角色动作）** 立项并编写 [2026-12-30-p1-7-agent-navigation.md](superpowers/plans/2026-12-30-p1-7-agent-navigation.md)（NA-01 跨房间动态路径图与动作状态机；NA-02 3D 场景接入与成员派遣交互）。
-- **尚未解决 / 待推进事项**：
-  - 在 `phase1/agent-navigation` 推进 NA-01 -> NA-02 并合入 `main`，随后推进 Phase 1 最终里程碑 P1.8（世界操作接口、性能检查与综合验收）。
-- **下一步建议**：在 `phase1/agent-navigation` 通过 Orca 派发 **NA-01** 给 Developer（`gemini-helium`）。
+- 2026-12-30 已由 Codex 主会话接手。主会话负责规划、验收和集成，Developer 与独立 Reviewer 分别使用 Codex Medium。
+- P1.7 已验收，NA-01 为 `48ddc15`，NA-02 为 `2b1a199`。独立复审通过，131 项测试、构建与隔离浏览器派遣和会议验证通过。
+- 下一步在 P1.8 验证本地世界操作、性能与综合体验。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件。

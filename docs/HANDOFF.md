@@ -6,9 +6,9 @@
 
 Self.os 以本机 Orca 为研发编排中心，主备角色、标准命令与当前规划器交接快照见 [研发编排手册](ORCHESTRATION.md)。
 
-1. **规划与派发（Planner）**　主控 Planner（首选 Codex，额度耗尽时由 Gemini 高级模型接班）在 [状态页](STATUS.md) 与任务书中明确目标、干净基线、文件白名单和验收标准，先检查 `orca orchestration worker-list` 确保无活动写入者，再通过 Orca 派发 Developer（`antigravity` / `gemini-helium`）。
-2. **实现与自测（Developer）**　核对分支、基线与文件白名单。一次完成一项，遵循 Superpowers TDD：先写失败测试，再最小实现并通过 `npm.cmd run check`。遇到需求冲突、超范围或并发改动时保留现场并报告。不改写文档、不切分支、不启动 Ralph。
-3. **独立审查（Reviewer）**　Developer 交回后，Planner 通过 Orca 派发独立只读 Reviewer（首选 Codex，不可用时用独立 Gemini 高级模型会话）复核真实 `git diff`、新增文件和测试边界。若不通过，按文件位置、复现步骤、期望结果发回 Developer 修复并复审。
+1. **规划与派发（Planner）**　主控 Planner（首选 Codex，额度耗尽时由 Gemini 高级模型接班）在 [状态页](STATUS.md) 与任务书中明确目标、干净基线、文件白名单和验收标准，先检查 `orca orchestration worker-list` 确保无活动写入者，再通过 Orca 派发 Developer（Codex Medium）。
+2. **实现与自测（Developer）**　子会话统一显式指定 `--agent codex --model gpt-6.3-astra --effort medium`，检查派发回执，禁用 High 及以上。核对分支、基线与文件白名单。一次完成一项，遵循 Superpowers TDD：先写失败测试，再最小实现并通过 `npm.cmd run check`。遇到需求冲突、超范围或并发改动时保留现场并报告。不改写文档、不切分支、不启动 Ralph。
+3. **独立审查（Reviewer）**　Developer 交回后，Planner 通过 Orca 派发独立只读 Reviewer（独立 Codex Medium 会话）复核真实 `git diff`、新增文件和测试边界。若不通过，按文件位置、复现步骤、期望结果发回 Developer 修复并复审。
 4. **验收与反向交接（Planner）**　审查通过后，Planner 完成浏览器实测、提交集成，并更新 [状态页](STATUS.md)、任务书与 [ORCHESTRATION.md](ORCHESTRATION.md) 的交接快照。任一 Planner 额度接近耗尽时立即停止新派发、写明交接快照，方便另一模型无缝接手或额度恢复后反向接手。
 
 ## 手动交接备选 · Codex 与 Antigravity

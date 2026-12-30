@@ -1,25 +1,16 @@
 # Self.os 当前状态
 
-更新于 2026-12-30。`main` 已合入 P1.1 ~ **P1.6（OB-01 + OB-02）** 并同步至 `https://github.com/CleverOnion/Self.os`（`origin/main`），页面署名已统一更新为 **`CleverOnion`**；现已立项 **P1.7（成员寻路与角色动作）**。精确版本看 `git log -1 --oneline`。本页由当前值班 Planner 维护。
+更新于 2026-12-30。项目目录 `F:\code\new\Self.os`，页面署名 **CleverOnion**。当前版本用 `git log -1 --oneline` 核对。
 
-## 当前状态 · P1.6 已合入 main，已立项 P1.7（启动 NA-01）
+## 当前状态
 
-- **P1.6（为物品绑定真实功能，OB-01 `73f4adb` + OB-02 `06481af`）已 fast-forward 合入 `main` 并推送 `origin/main`**（119/119 测试与构建通过，独立 Reviewer 闭环 `APPROVED`，Orca 隔离浏览器完成迷宫策略实验台调参截屏与持久化、研究便签 XSS 防护、收件箱直达与弹窗互斥全量实测）。
-- **P1.7（成员寻路与角色动作）已立项拆分**，总计划与首个任务书 [NA-01](superpowers/plans/2026-12-30-p1-7-agent-navigation.md) 已就绪，正在 `phase1/agent-navigation` 持续自主推进 Phase 1 收官（P1.7 -> P1.8）。
-
-**Orca 多模型研发编排体系已稳定跑通连续 10 项完整闭环**（WS-02、WG-01~03、MA-01~02、BD-01~02、OB-01~02，详见 [研发编排手册](ORCHESTRATION.md) 与 D09）。Codex 额度重置后可直接读取 [ORCHESTRATION.md](ORCHESTRATION.md) 底部交接快照反向接手。
-
-| 项目 | 接手信息 |
-|---|---|
-| 开发目录 | `F:\code\new\Self.os`，GitHub 公开仓库 `https://github.com/CleverOnion/Self.os`（`origin`） |
-| 分支 | `main` 已同步至 `origin/main`（包含 VIS-01、P1.1~P1.6 与 Orca 编排体系）；当前正在 `phase1/agent-navigation` 执行 P1.7（NA-01 -> NA-02）。启动前核实实际分支和干净状态 |
-| 协调者 | Orca 编排中心（Planner 首选 Codex，备用 Gemini Neon，当前交接快照见 [ORCHESTRATION.md](ORCHESTRATION.md)） |
-| 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，支持跨象限自由布置、画布新建工坊/放置绑定功能物件（收件箱/研究便签/迷宫策略实验台）、撤销重做与竖屏自适应。`npm.cmd run check` 测试并构建 |
-| 工具 | 本机 Orca 1.4.327 编排。Developer 默认 Gemini Helium（Antigravity）；Planner 首选 Codex、备用 Gemini Neon；Reviewer 首选 Codex、备用方案 A 为 `gemini-4-neon --effort medium`（小修复由主会话顺手复审）。Superpowers 7.1.0。Ralph 保留为备选 |
-| 现有边界 | 没有后台常驻服务、真实 Agent 协作、连接器、跨设备同步或自动发布。3D 动作和任务文案是演示 |
+- P1.7 已合入 `main`。下一项为 P1.8 世界操作接口、性能与综合验收。
+- 主会话使用 Codex。编码和独立审查分别通过 Orca 派发 Codex Medium，明确指定推理档位，见[交接快照](ORCHESTRATION.md)。
+- `npm.cmd run dev` 启动[本地工作室](http://127.0.0.1:5173/)，`npm.cmd run check` 运行测试与构建。世界和实验记录在当前浏览器保存。角色动作是本地演示，尚无后台 Agent、跨设备同步、连接器或自动发布。
 
 ## 已验收的工作
 
+- [P1.7 成员寻路与角色动作](superpowers/plans/2026-12-30-p1-7-agent-navigation.md)（NA-01 `48ddc15`、NA-02 `2b1a199`）已通过独立复审。131 项测试、构建和隔离浏览器桌面与竖屏验证通过，覆盖工坊派遣、召回、多人抵达、开会和镜头跟随。
 - P1.6 已合入 `main` 并推送 `origin/main`（`phase1/object-bindings` fast-forward 合入）：包含 [OB-01](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（`73f4adb`）与 [OB-02](superpowers/plans/2026-12-30-p1-6-object-bindings.md)（`06481af`），建立物件功能绑定协议、独立便签存储（`self.os.object.notes.v1`）、确定性 6×6 迷宫策略实验台与存储（`self.os.object.experiments.v1`）、收件箱直达与建造绑定选择；119/119 测试与构建通过，独立 Reviewer 全过，隔离浏览器实测通过、控制台零异常。
 - P1.5 已合入 `main` 并推送 `origin/main`（`phase1/canvas-builder` fast-forward 合入）：包含 [BD-01](superpowers/plans/2026-12-30-p1-5-canvas-builder.md)（`6b498b7`）与 [BD-02](superpowers/plans/2026-12-30-p1-5-canvas-builder.md)（`aceb081`），实现受约束世界建造命令引擎、撤销/重做栈、`self.os.world.custom.v1` 独立增量存档、画布建造工具栏、3D 资源与灯光清理、以及跨视口自动重排；107/107 测试与构建通过，隔离浏览器 4 组实测通过、控制台零异常。
 - P1.4 已合入 `main` 并推送 `origin/main`（`phase1/modular-assets` fast-forward 合入）：包含 [MA-01](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（`7251000`）与 [MA-02](superpowers/plans/2026-12-30-p1-4-modular-assets.md)（`457c03e`），建立 8 类模块化家具与设备目录（`src/asset-catalog.js`）、世界物件索引（`index.objects`/`index.roomObjects`）、3D 资产渲染工厂（`src/asset-renderer.js`）与画布物件点击检视；85/85 测试与构建通过，隔离浏览器实测 8 类资产跨房间白昼/夜晚渲染与检视通过、控制台零异常。
