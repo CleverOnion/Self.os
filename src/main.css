@@ -142,3 +142,72 @@ footer{bottom:max(14px,env(safe-area-inset-bottom));left:13px;right:13px;height:
 @media(max-height:550px) and (max-width:490px){header nav{top:44px}#banner{top:100px}}
 
 body{color:var(--ink)}body.night .bar .sel{background:#111726;color:white}
+
+.spark-badge{height:24px;padding:0 10px;font-size:12px;font-weight:600;border-radius:16px;gap:6px;z-index:1;color:var(--ink)}
+.spark-badge:before{width:7px;height:7px;background:#9a958d}
+.spark-badge[data-status=running]:before{background:#f36324;box-shadow:0 0 0 3px #f363242e}
+.spark-badge[data-status=paused]:before{background:#d99a1e}
+.spark-badge[data-status=completed]:before{background:#32a87b}
+.spark-badge[data-status=cancelled]:before{background:#8b8a84}
+.spark-badge[data-status=failed]:before,.spark-badge[data-status=offline]:before{background:#c4442b}
+.spark-badge:hover{box-shadow:0 0 0 2px #ff883f;color:var(--ink)}
+
+.spatial-state{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.spatial-state strong{font-size:12px;color:var(--faint);font-weight:600;flex:none}
+.spatial-state span{font-size:13px;color:var(--ink);text-align:right}
+
+.spark-panel{margin:12px 0;padding:12px;border-radius:16px;background:var(--paper);border:1px solid var(--stroke);display:flex;flex-direction:column;gap:10px}
+.spark-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.spark-title{font-size:14px;font-weight:700;color:var(--ink)}
+.spark-pill{font-size:12px;font-weight:600;padding:2px 9px;border-radius:12px;background:#9d92781e;color:var(--ink);white-space:nowrap}
+.spark-pill[data-status=running]{background:#f363241f;color:#c94a16}
+.spark-pill[data-status=paused]{background:#ffb51b26;color:#9b6b00}
+.spark-pill[data-status=completed]{background:#32a87b21;color:#1d7b57}
+.spark-pill[data-status=failed],.spark-pill[data-status=offline]{background:#c4442b21;color:#b2341d}
+body.night .spark-pill[data-status=running]{background:#f3632433;color:#ffab80}
+body.night .spark-pill[data-status=paused]{background:#ffb51b2e;color:#ffd982}
+body.night .spark-pill[data-status=completed]{background:#32a87b33;color:#8be4c1}
+body.night .spark-pill[data-status=failed],body.night .spark-pill[data-status=offline]{background:#c4442b38;color:#ffb09f}
+
+.spark-progress-row{display:flex;align-items:baseline;justify-content:space-between;font-size:13px;font-variant-numeric:tabular-nums}
+.spark-progress-text{font-weight:600;color:var(--ink)}
+.spark-progress-pct{font-size:12px;color:var(--faint)}
+.spark-bar-track{height:8px;border-radius:999px;background:#9d927824;overflow:hidden}
+.spark-bar-fill{height:100%;width:0;border-radius:999px;background:#f36324;transition:width .25s ease}
+.spark-bar-fill[data-status=paused]{background:#d99a1e}
+.spark-bar-fill[data-status=completed]{background:#32a87b}
+.spark-bar-fill[data-status=cancelled]{background:#8b8a84}
+.spark-bar-fill[data-status=failed],.spark-bar-fill[data-status=offline]{background:#c4442b}
+
+.spark-note,.spark-notice{margin:0;font-size:12px;line-height:1.5;color:var(--faint)}
+.spark-note[data-blocked=true],.spark-notice{padding:8px 10px;border-radius:10px;background:#c4442b14;color:#a9321b;border:1px solid #c4442b38}
+body.night .spark-note[data-blocked=true],body.night .spark-notice{background:#c4442b29;color:#ffb4a3;border-color:#ff9a8552}
+
+.spark-actions{display:flex;flex-wrap:wrap;gap:8px}
+.spark-actions .cta{margin:0;padding:7px 14px;font-size:13px;min-height:34px}
+.spark-actions .cta.ghost{flex:none}
+
+.spark-result{display:flex;flex-direction:column;gap:10px;padding-top:10px;border-top:1px solid var(--stroke)}
+.spark-subhead{display:block;font-size:12px;font-weight:600;color:var(--faint)}
+.spark-strategies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.spark-stat-card{display:flex;flex-direction:column;align-items:center;gap:2px;padding:7px 4px;border-radius:11px;background:var(--panel);border:1px solid var(--stroke);text-align:center}
+.spark-stat-card small{font-size:11px;color:var(--faint);white-space:nowrap}
+.spark-stat-card strong{font-size:15px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.spark-stat-pct{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums}
+
+.spark-example{display:flex;flex-direction:column;gap:4px;padding:8px 10px;border-radius:11px;background:var(--panel);border:1px solid var(--stroke)}
+.spark-ex-row{font-size:12px;line-height:1.45;color:var(--ink);font-variant-numeric:tabular-nums}
+
+.spark-rates{display:flex;flex-direction:column;gap:4px;max-height:172px;overflow-y:auto;padding-right:4px;user-select:text}
+.spark-rate-row{display:grid;grid-template-columns:36px 1fr 44px;align-items:center;gap:6px;font-size:11px;font-variant-numeric:tabular-nums}
+.spark-rate-label{color:var(--faint);text-align:right}
+.spark-rate-track{height:7px;border-radius:999px;background:#9d927824;overflow:hidden}
+.spark-rate-fill{display:block;height:100%;border-radius:999px;background:#32a87b}
+.spark-rate-val{color:var(--ink);text-align:right}
+
+@media(max-width:760px){
+#inspector.spark-open{max-height:52dvh;padding:16px 18px}
+.spark-badge{font-size:11px;height:22px;padding:0 8px}
+.spark-actions .cta{min-height:38px;flex:1}
+.spark-rates{max-height:140px}
+}

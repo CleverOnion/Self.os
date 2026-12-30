@@ -15,6 +15,7 @@ import {createCustomWorldStore} from './custom-world-store.js'
 import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './studio-finish.js'
 import {roomLayoutSpec, bridgeRenderPlan} from './room-builder.js'
 import {AGENT_STATES, createAgentDirector} from './agent-navigation.js'
+import {isRuntimeEnabled, createSparkView} from './spark-view.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -145,6 +146,42 @@ const hubId=index.hub.id
 const buildSession=createBuildSession(studio)
 const agentDirector=createAgentDirector(studio)
 const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
+const sparkAgentRecord=index.agents.get('agent-spark')??null
+const sparkStationId=sparkAgentRecord?.stationId??''
+const sparkView=createSparkView({
+ enabled:isRuntimeEnabled({doc:document,preview:previewMode,search:typeof location!=='undefined'?location.search:''}),
+ stationId:sparkStationId,
+ doc:document,
+ labelsContainer:labels,
+ onSelectSpark:()=>inspect('agent-spark',true)
+})
+sparkView.start()
+const sparkIndicators=new Map()
+function attachSparkIndicator(g,station,deskItem){
+ if(!sparkView.enabled||!sparkStationId||station.id!==sparkStationId)return
+ const mat=new T.MeshBasicMaterial({color:0x9a958d})
+ const bar=put(g,new T.Mesh(geo('spark-ind',()=>new RoundedBoxGeometry(.46,.075,.07,1,.02)),mat),station.x+deskItem.width/2-.38,1.03,station.z+.32)
+ bar.castShadow=bar.receiveShadow=false
+ bar.userData.sparkIndicator=station.id
+ sparkIndicators.set(station.id,{mesh:bar,material:mat})
+}
+function updateSparkIndicators(t){
+ if(!sparkView.enabled||!sparkIndicators.size)return
+ const state=sparkView.getState()
+ const snap=state.snapshot
+ let color=0x9a958d,scaleY=1
+ if(!state.online||snap?.storageBlocked||snap?.status==='failed')color=0xc4442b
+ else if(snap?.status==='running'){
+  color=0xf36324
+  scaleY=.78+.38*Math.abs(sin(t*4.5))
+ }else if(snap?.status==='paused')color=0xd99a1e
+ else if(snap?.status==='completed')color=0x32a87b
+ else if(snap?.status==='cancelled')color=0x8b8a84
+ for(const ind of sparkIndicators.values()){
+  ind.material.color.setHex(color)
+  ind.mesh.scale.y=scaleY
+ }
+}
 const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), objectViews=new Map()
 const rooms=[],bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
 let night=false
@@ -588,6 +625,11 @@ function unmountRoom(id){
  if(id===hubId)return
  const view=roomViews.get(id)
  if(!view)return
+ for(const [sid,ind] of [...sparkIndicators.entries()]){
+  if(index.stations.get(sid)?.roomId===id||!ind.mesh.parent){
+   sparkIndicators.delete(sid)
+  }
+ }
  for(const [objId,ov] of [...objectViews.entries()]){
   if(ov.roomId===id)unmountObject(objId)
  }
@@ -638,6 +680,7 @@ function mountRoom(model){
   if(station.roomId!==id)continue
   const item=index.desks.get(station.id)
   desk(g,station.x,station.z,item.width,item.screen,item.accent)
+  attachSparkIndicator(g,station,item)
  }
  populateRoomProps(g,model,spec)
  batch(g)
@@ -771,6 +814,9 @@ function rebuild(){
 function animateBots(t,dt){
  const arrivals=agentDirector.step(dt)
  if(selected&&arrivals.includes(selected))refreshOpenInspector()
+ updateSparkIndicators(t)
+ const sparkState=sparkView.enabled?sparkView.getState():null
+ const sparkComputing=Boolean(sparkState?.online&&sparkState?.snapshot?.status==='running')
  const snapshots=agentDirector.listAgents()
  const byId=new Map(snapshots.map(s=>[s.agentId,s]))
  for(let b of bots){
@@ -780,7 +826,8 @@ function animateBots(t,dt){
   const walk=snap.state===AGENT_STATES.WALKING
   const seated=snap.state===AGENT_STATES.MEETING
   const inspecting=snap.state===AGENT_STATES.INSPECTING
-  const wave=sin(t*2.45+i*2.1),stride=sin(t*12+i),inspectPhase=sin(t*1.85+i*1.7)
+  const sparkIdle=sparkView.enabled&&b.agent.id==='agent-spark'&&!walk&&!seated&&!inspecting&&!sparkComputing
+  const wave=sparkIdle?0:sin(t*2.45+i*2.1),stride=sin(t*12+i),inspectPhase=sin(t*1.85+i*1.7)
   // Move the camera target by the same delta, preserving manual pan and panel offsets.
   if(selected===b.agent.id){
    goal.x+=snap.x-g.position.x
@@ -793,8 +840,8 @@ function animateBots(t,dt){
   torso.position.y=seated?.184:walk?.068*Math.abs(stride):inspecting?.028+.018*Math.abs(inspectPhase):.016*wave
   torso.rotation.x=inspecting?.14+.045*sin(t*2.1+i):walk?.06:0
   head.rotation.z=walk?stride*.072:inspecting?.085*sin(t*1.4+i):wave*.056
-  head.rotation.y=inspecting?.42*inspectPhase:.19*sin(t*1.25+i*2.9)
-  head.rotation.x=inspecting?-.09+.14*sin(t*3.1+i):.071*sin(t*1.64+i*.73)
+  head.rotation.y=inspecting?.42*inspectPhase:sparkIdle?0:.19*sin(t*1.25+i*2.9)
+  head.rotation.x=inspecting?-.09+.14*sin(t*3.1+i):sparkIdle?0:.071*sin(t*1.64+i*.73)
   for(let j=0;j<2;j++){
    eyes[j].scale.y=(t+i*.73)%3.745<.108?.011:.105
    let sign=j?1:-1,hand=selected===b.agent.id&&j===0
@@ -810,6 +857,9 @@ function animateBots(t,dt){
    }else if(inspecting){
     arms[j].rotation.z=j===1?sign*(.48+.12*sin(t*2.6+i)):sign*(.18+.08*wave)
     arms[j].rotation.x=j===1?-.95+.18*sin(t*2.4+i):-.22-.08*cos(t*1.8+i)
+   }else if(sparkIdle){
+    arms[j].rotation.z=sign*.14
+    arms[j].rotation.x=-.08
    }else{
     arms[j].rotation.z=sign*(.21+.16*wave)
     arms[j].rotation.x=-.35-.26*cos(t*2+i+j)
@@ -869,9 +919,23 @@ function placeTags(){
   const [x,y]=projected(g.position.clone().add(V(0,1.9,0)))
   tip.style.left=x+'px';tip.style.top=y+'px';tip.textContent=agent.name+' · '+agent.role
  }
+ if(sparkView.enabled){
+  const sparkBot=botViews.get('agent-spark')
+  const anchor=sparkBot?.station??null
+  const sparkRoom=anchor?roomViews.get(anchor.roomId):null
+  if(sparkRoom&&anchor){
+   const wx=sparkRoom.g.position.x+anchor.x*cos(sparkRoom.model.yaw)+anchor.z*sin(sparkRoom.model.yaw)
+   const wz=sparkRoom.g.position.z-anchor.x*sin(sparkRoom.model.yaw)+anchor.z*cos(sparkRoom.model.yaw)
+   const [sx,sy]=projected(V(wx,2.08,wz))
+   const visible=!edit&&zoom<1.68&&!selected&&!selectedObject&&!focus&&sx>44&&sx<W-44&&sy>(mobile()?115:80)&&sy<H-82
+   sparkView.updateBadgePosition({x:sx,y:sy,visible})
+  }else{
+   sparkView.updateBadgePosition({x:0,y:0,visible:false})
+  }
+ }
 }
 function banner(text='',timeout=0){clearTimeout(notice);$('#banner').textContent=text;$('#banner').hidden=!text;if(timeout)notice=setTimeout(()=>banner(),timeout)}
-function closePanel(){dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
+function closePanel(){sparkView.unmount();$('#inspector').classList.remove('spark-open');dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
 function fit(reset=true){
  closePanel()
  if(reset){aGoal=Math.round(aGoal/tau)*tau;eGoal=mobile()?.81:.56}
@@ -1219,6 +1283,7 @@ function objectBindingSummary(objectId,binding){
  return {appSpec,detail}
 }
 function renderObjectInspector(objectId){
+ sparkView.unmount();$('#inspector').classList.remove('spark-open')
  const view=objectViews.get(objectId)
  if(!view)return null
  const {spec,item,roomId}=view
@@ -1277,7 +1342,11 @@ function renderBotInspector(id){
  const roomId=botCurrentRoomId(id)
  const model=index.rooms.get(roomId)
  const isMeetingNow=agentDirector.isMeeting()
- const stateText=snap?.statusText??agent.task
+ const isSparkRuntime=sparkView.enabled&&id==='agent-spark'
+ const homeRoomModel=index.rooms.get(view.station.roomId)
+ const stateText=isSparkRuntime&&snap?.destination?.kind==='home'&&!snap.moving
+  ?'在'+roomName(homeRoomModel)+'工位'
+  :(snap?.statusText??agent.task)
  const awayFromHome=!!snap&&(snap.destination?.kind!=='home'||snap.currentRoomId!==view.station.roomId||snap.state===AGENT_STATES.INSPECTING||snap.moving)
  const recallBtn=awayFromHome&&!isMeetingNow
   ?'<button class="cta ghost" data-action="recall-bot:'+htmlText(id)+'">回到工位</button>'
@@ -1288,10 +1357,41 @@ function renderBotInspector(id){
    '<button type="button" data-action="send-bot:'+htmlText(id)+':'+htmlText(r.id)+'"'+(isMeetingNow?' disabled title="会议进行中"':'')+'>'+htmlText(roomName(r))+'</button>'
   ).join('')+'</div></div>'
   :''
- $('#details').innerHTML='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(stateText)+'</div><div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
+ const details=$('#details')
+ if(isSparkRuntime){
+  const existingPanel=details.querySelector('#spark-task-panel')
+  const stateLabel='<div class="state spatial-state"><strong>位置状态</strong><span>'+htmlText(stateText)+'</span></div>'
+  const headerHtml='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small class="bot-meta">'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p>'+stateLabel
+  const footerHtml='<div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
+  if(existingPanel){
+   const stateEl=details.querySelector('.spatial-state span')
+   if(stateEl)stateEl.textContent=stateText
+   const roleMeta=details.querySelector('.bot-meta')
+   if(roleMeta)roleMeta.textContent=agent.role+' · '+roomName(model)
+   const actionsEl=details.querySelector('.inspector-actions')
+   const recallEl=details.querySelector('[data-action="recall-bot:'+id+'"]')
+   if(actionsEl&&Boolean(recallEl)!==Boolean(recallBtn)){
+    if(recallEl)recallEl.remove()
+    if(recallBtn)actionsEl.insertAdjacentHTML('beforeend',recallBtn)
+   }
+   const dispatchEl=details.querySelector('.dispatch-section')
+   if(dispatchEl)dispatchEl.outerHTML=dispatchSection
+   else if(dispatchSection&&actionsEl)actionsEl.insertAdjacentHTML('afterend',dispatchSection)
+   sparkView.mount(existingPanel)
+  }else{
+   details.innerHTML=headerHtml+'<div id="spark-task-panel" data-agent-id="agent-spark" data-station-id="'+htmlText(view.station.id)+'"></div>'+footerHtml
+   sparkView.mount(details.querySelector('#spark-task-panel'))
+  }
+  $('#inspector').classList.add('spark-open')
+ }else{
+  sparkView.unmount()
+  $('#inspector').classList.remove('spark-open')
+  details.innerHTML='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(stateText)+'</div><div class="inspector-actions"><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'+recallBtn+'</div>'+dispatchSection
+ }
  return {view,model,roomId}
 }
 function renderRoomInspector(id){
+ sparkView.unmount();$('#inspector').classList.remove('spark-open')
  const view=roomViews.get(id)
  if(!view)return null
  const model=index.rooms.get(id)
@@ -1416,7 +1516,7 @@ function popup(kind){
  showDialogSection(isInbox?'inbox':isBuild?'build-panel':'popup')
  if(isInbox)refreshInbox()
  else if(isBuild)refreshBuildPanel()
- else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>本版演示三维空间与动作。任务是示例，未接入实际后台。</small>'
+ else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>'+(sparkView.enabled?'本机服务仅监听 127.0.0.1，用于运行火花的本地迷宫批量实验。关闭网页后计算继续，不联网、不调用模型、不读取私人资料。其他成员任务仍为示例。':'本版演示三维空间与动作。任务是示例，未接入实际后台。')+'</small>'
  dialog.showModal()
  if(isInbox)$('#idea-form').elements.idea.focus()
 }
