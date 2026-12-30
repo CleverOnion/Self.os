@@ -8,7 +8,7 @@ Self.os 把个人学习、想法和作品放在同一张 3D 画布上。长期�
 
 | 我想知道 | 阅读入口 |
 |---|---|
-| 现在做到哪了，下一个任务是什么 | [项目状态](docs/STATUS.md) · [当前任务 WS-02](docs/superpowers/plans/2026-12-30-world-save.md) |
+| 现在做到哪了，下一个任务是什么 | [项目状态](docs/STATUS.md) · [P1.2 已验收 WS-02](docs/superpowers/plans/2026-12-30-world-save.md) |
 | Orca 多模型编排、角色协议与跨模型交接 | [研发编排手册](docs/ORCHESTRATION.md) · [接手指南](docs/HANDOFF.md) · [协作约定](AGENTS.md) |
 | 为什么做这个产品，用户回来时应该看到什么 | [产品愿景与交互](docs/PRODUCT.md) · [决策记录](docs/DECISIONS.md) |
 | 从输入到作品需要哪些模块 | [系统架构](docs/ARCHITECTURE.md) |

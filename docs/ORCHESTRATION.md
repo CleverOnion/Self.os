@@ -13,7 +13,7 @@ Self.os 使用本机 Orca 作为研发编排中心，将规划、编码、独立
 Orca 编排中心（任务分发 · 会话管理 · 工作树隔离 · 浏览器验收）
   ├── Planner（规划与架构）   首选 Codex (gpt-6.3-astra) ｜ 备用 Antigravity (gemini-4-neon)
   ├── Developer（实现与测试） 首选 Antigravity (gemini-helium) ｜ 备用其他可用编码模型
-  ├── Reviewer（独立审查）    首选 Codex (gpt-6.3-astra) ｜ 备用 Antigravity 独立会话 (gemini-4-neon)
+  ├── Reviewer（独立审查）    首选 Codex (gpt-6.3-astra) ｜ 备用 Antigravity 独立会话 (gemini-4-neon, effort medium)
   └── Tester（自动化与实测）  npm.cmd run check + Orca 内置浏览器验收
 ```
 
@@ -44,7 +44,7 @@ Orca 编排中心（任务分发 · 会话管理 · 工作树隔离 · 浏览器
 
 - **职责**：在独立会话中只读审查 Developer 留下的真实 `git diff`、新增文件与测试覆盖；对照任务书逐项核对边界条件与对抗用例；独立复跑 `npm.cmd run check` 及额外专项校验；给出明确结论（通过 / 需修复清单，含文件行号、复现步骤与期望结果）。
 - **权限**：**严格只读**，不直接修改源码、测试或文档。
-- **模型选择**：首选 Codex（`codex` / `gpt-6.3-astra`）；当 Codex 不可用时，由新的独立 Antigravity 会话（`antigravity` / `gemini-4-neon`，`--effort high`）执行审查。
+- **模型选择**：首选 Codex（`codex` / `gpt-6.3-astra`）；当 Codex 不可用时，按用户确认的**方案 A**由新的独立 Antigravity 会话（`antigravity` / `gemini-4-neon`，`--effort medium`）执行首轮独立审查。若首轮仅提出 1–2 项范围明确的小修复，修复后的复审可由当前 Planner 主会话直接核对 `git diff`、复跑测试与浏览器验证，避免重复消耗独立 Reviewer 额度。
 
 ## 标准编排循环
 
@@ -75,11 +75,11 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
      --task-title "<TASK-ID>: <简短标题>" `
      --spec-file "<绝对路径-spec.txt>" --json
    ```
-2. **派发独立只读 Reviewer**（Codex 额度充足时将 `--agent` / `--model` 换为 `codex` / `gpt-6.3-astra`）：
+2. **派发独立只读 Reviewer**（Codex 额度充足时将 `--agent` / `--model` 换为 `codex` / `gpt-6.3-astra`；备用默认方案 A 为 `gemini-4-neon` + `--effort medium`）：
    ```powershell
    & $env:ORCA_CLI_COMMAND orchestration worker-start --environment local `
      --worktree "id:50a3443f-db56-4807-9cb1-4581a95479f9::F:/code/new/Self.os" `
-     --agent antigravity --model gemini-4-neon --effort high `
+     --agent antigravity --model gemini-4-neon --effort medium `
      --task-title "<TASK-ID>-Review: 独立审查" `
      --spec-file "<绝对路径-review-spec.txt>" --json
    ```
@@ -111,18 +111,24 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 ## 演进三步走
 
 - **第一步（已完成）**：角色标准化，确立 Orca 编排中心、角色协议与规划器交接机制。
-- **第二步（进行中）**：用 P1.2 / `WS-02` 在 Orca 上跑通一次完整的规划、开发、独立审查、修复（如需）与浏览器验收闭环。
+- **第二步（已完成）**：用 P1.2 / `WS-02` 在 Orca 上完整跑通「规划 -> Developer 实现 -> 独立 Reviewer 对抗审查（查出 R1-1/R1-2/R1-3） -> Developer 修复 -> Reviewer R2 复审通过 -> Orca 内置浏览器 5 组实测 -> 提交集成」全闭环。
 - **第三步（后续规划）**：在真实多任务迭代中逐步引入任务队列、额度切换检测、自动复审与有边界的连续开发，同时反哺未来 Self.os 自主项目引擎设计。
 
 ## 当前规划器交接快照
 
 - **更新时间**：2026-12-30
-- **当前值班 Planner**：Antigravity · Gemini Neon（高推理，接替额度耗尽的 Codex GPT-6.3-Astra）
-- **原主控 Planner**：Codex · GPT-6.3-Astra（预计 19:22 额度重置，可随时反向接手）
+- **交出方 Planner**：Antigravity · Gemini Neon（高推理，已完成接班任务）
+- **预期接手方**：Codex · GPT-6.3-Astra（19:22 额度重置后可直接反向接手；若需提前推进，Gemini 高级模型也可在 `F:\code\new\Self.os` 主工作区继续）
 - **工作目录与分支**：`F:\code\new\Self.os` · `phase1/world-save`
-- **当前阶段**：已完成第一步（Orca 编排架构、角色协议、跨模型规划器交接文档落地）；正在进入第二步（通过 Orca 派发 Gemini Helium 执行 WS-02，再派发独立 Reviewer 审查并完成浏览器实测）。
-- **已确认现场**：
-  - WS-01 源码与复审验收已提交于 `086bcd2`（`src/layout-snapshot.js` SHA-256 `910140B470BA`，`tests/layout-snapshot.test.js` SHA-256 `02CB0A70D6AA`），`npm.cmd run check` 39 项测试与构建通过。
-  - Orca `1.4.327` 运行正常，无历史残留 worker。
-- **待解决问题**：尚未完成 WS-02 的开发、独立审查与浏览器验收；尚未提交 WS-02 交付与最终反向交接快照。
-- **下一步**：提交本轮编排与 WS-02 准备基线 -> 通过 Orca 派发 Developer (`gemini-helium`) 实现 WS-02 -> 派发独立 Reviewer (`gemini-4-neon`) 审查 -> 如有问题走修复复审闭环 -> Orca 浏览器实测 -> 集成并更新本快照供 Codex 反向接手。
+- **当前最新功能提交**：`6905151`（`feat: WS-02 实现浏览器布局存档、旧布局迁移与双视口隔离`，其后紧跟本轮收尾文档提交）
+- **本次规划与编排已完成事项**：
+  1. 落地 Orca 多模型编排体系（D09、`docs/ORCHESTRATION.md`、`AGENTS.md`、`docs/HANDOFF.md`），并按用户选择固化**方案 A**（备用 Reviewer 默认 `gemini-4-neon --effort medium`，明确小修复由主会话顺手复审）。
+  2. 通过 Orca Run `run_4b1430065cf5` 实战跑通 `WS-02` 全闭环：
+     - Developer（`gemini-helium`）按 TDD 实现 `src/layout-store.js`、`tests/layout-store.test.js`、`src/entry.js`。
+     - 独立 Reviewer（`gemini-4-neon`）首轮查出 2 项 `src/entry.js` 阻塞缺陷（R1-1 多指触控覆盖 `drag`、R1-2 拖动途中按 `Esc` 未中止拖拽）与 1 项测试建议（R1-3），经 `orca orchestration send` 发回原 Developer 修复并通过 R2 复审（`APPROVED`）。
+     - `npm.cmd run check` 53/53 测试与构建通过；Orca 内置隔离浏览器 5 组实测全部通过、控制台零异常。
+- **尚未解决 / 待用户拍板事项**：
+  - `phase1/world-save` 已完成 P1.2（WS-01 + WS-02），尚未合入 `main`，待用户在主仓库体验确认后决定是否合入 `main`。
+  - 下一阶段（P1.3 · 从数据生成房间、处理碰撞与连桥，或结合 P1.1 候选体验在研究室放置可点击收件箱物件）尚未立项拆分。
+  - 临时工作区 `Continue astra work`（`manatee`）无有效改动，可由用户直接删除，后续统一在 `F:\code\new\Self.os` 主工作区推进。
+- **下一步建议**：在 `F:\code\new\Self.os` 核对 `git status -sb` 与 `orca orchestration worker-list`，与用户确认是否将 `phase1/world-save` 合入 `main`，再按 `docs/ROADMAP.md` 拆分下一里程碑任务书并用 Orca 派发。

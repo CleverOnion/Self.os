@@ -1,27 +1,26 @@
 # Self.os 当前状态
 
-更新于 2026-12-30。P1.1 实现基线为 `aa99a08`。精确版本看 `git log -1 --oneline`。本页由主会话维护。
+更新于 2026-12-30。P1.2 实现基线为 `6905151`（含 WS-01 `086bcd2` 与 WS-02 `6905151`）。精确版本看 `git log -1 --oneline`。本页由当前值班 Planner 维护。
 
-## 当前交接 · P1.2 / WS-02 待实现（Orca 编排实战）
+## 当前状态 · P1.2（WS-01 + WS-02）已验收，待合入或拆分下一里程碑
 
-**[WS-02 · 浏览器布局存档与旧布局迁移](superpowers/plans/2026-12-30-world-save.md)** 已准备好。当前由备用 Planner（Antigravity · Gemini Neon）按 [研发编排手册](ORCHESTRATION.md) 接替额度耗尽的 Codex 推进，通过本机 Orca 派发 Gemini Helium 执行 WS-02，再派发独立 Reviewer（Gemini Neon 独立会话）复核。仅执行 WS-02，不启动 Ralph。
+**P1.2 布局快照与浏览器存档（WS-01 + WS-02）已全部通过自动化测试、独立审查与隔离浏览器实测**，保留在分支 `phase1/world-save`（最新功能提交 `6905151`），待用户体验确认后决定是否合入 `main`，再按 [路线图](ROADMAP.md) 拆分 P1.3（从数据生成房间、碰撞与连桥）或立项下一项。当前没有待执行的开发任务，不启动 Ralph。
 
-继续使用 `phase1/world-save` 的当前工作目录。WS-01 源码、测试与验收记录已提交于 `086bcd2`，本轮在此基础上补充 Orca 编排体系与 WS-02 任务书作为干净起点。不要从主分支或单独的旧提交重新开始。校验信息及文件范围见任务书。
-
-**交付目标**　桌面与竖屏分别迁移合法旧布局，按稳定 ID 保存到新键，刷新后还原。旧布局与收件箱原文保留。验证异常存档不被覆盖、失败可重试及切换视口时数据隔离。
+**Orca 多模型研发编排体系已落地并完成首轮全闭环实战**（详见 [研发编排手册](ORCHESTRATION.md) 与 D09）。Codex 额度重置后可直接读取 [ORCHESTRATION.md](ORCHESTRATION.md) 底部交接快照反向接手。
 
 | 项目 | 接手信息 |
 |---|---|
 | 开发目录 | `F:\code\new\Self.os`，本地 Git，未配置远程 |
-| 分支 | `phase1/world-save` 为 P1.2 工作分支，`ralph/world-model` 为 P1.1 交付分支，`main` 保留 VIS-01。启动前核实实际分支和干净状态 |
-| 协调者 | Orca 编排中心（Planner 首选 Codex，当前由 Gemini Neon 接班，交接快照见 [ORCHESTRATION.md](ORCHESTRATION.md)） |
-| 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，顶部「想法」可录入、归档与恢复。`npm.cmd run check` 测试并构建 |
-| 工具 | 本机 Orca 1.4.327 编排。Developer 默认 Gemini Helium（Antigravity）；Planner / Reviewer 首选 Codex，备用 Gemini Neon 独立会话。Superpowers 7.1.0。Ralph 保留为备选 |
+| 分支 | `phase1/world-save` 为 P1.2 已验收交付分支（待合入），`ralph/world-model` 为 P1.1 交付分支，`main` 保留 VIS-01。启动前核实实际分支和干净状态 |
+| 协调者 | Orca 编排中心（Planner 首选 Codex，备用 Gemini Neon，当前反向交接快照见 [ORCHESTRATION.md](ORCHESTRATION.md)） |
+| 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，桌面/竖屏布局按稳定 ID 持久化保存，顶部「想法」可录入、归档与恢复。`npm.cmd run check` 测试并构建 |
+| 工具 | 本机 Orca 1.4.327 编排。Developer 默认 Gemini Helium（Antigravity）；Planner 首选 Codex、备用 Gemini Neon；Reviewer 首选 Codex、备用方案 A 为 `gemini-4-neon --effort medium`（小修复由主会话顺手复审）。Superpowers 7.1.0。Ralph 保留为备选 |
 | 现有边界 | 没有后台常驻服务、真实 Agent 协作、连接器、跨设备同步或自动发布。3D 动作和任务文案是演示 |
 
 ## 已验收的工作
 
-- P1.2 / [WS-01 · 内存快照](superpowers/plans/2026-12-30-layout-snapshot.md) 通过复审。11 项专项、39 项全量测试和构建通过。未接入浏览器存储。
+- P1.2 / [WS-02 · 浏览器布局存档与旧布局迁移](superpowers/plans/2026-12-30-world-save.md)（`6905151`）通过 Orca 编排全流程验收：Developer（Gemini Helium）按 TDD 交付，独立 Reviewer（Gemini Neon）首轮发现 R1-1/R1-2/R1-3 经修复后 R2 复审通过，53 项全量测试与构建通过，Orca 内置隔离浏览器 5 组端到端实测通过、控制台零异常。
+- P1.2 / [WS-01 · 内存快照](superpowers/plans/2026-12-30-layout-snapshot.md)（`086bcd2`）通过复审。11 项专项、39 项全量测试和构建通过。
 - P1.1 的 [Ralph 清单](../scripts/ralph/prd.json) 和 [记录](../scripts/ralph/progress.txt) 只保留已完成的 WM-01 与 WM-02。当前任务从本页领取。
 
 - P1.1 · `7aca04c` 建立版本化世界数据和校验，`aa99a08` 接入场景与布局。28 项测试、构建、浏览器原始与倒序数据回归通过，详见[实施计划](superpowers/plans/002-world-model.md)。

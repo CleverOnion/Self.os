@@ -54,10 +54,10 @@
 
 **2026-12-30，用户确认并实施。** 在 D08 基础上，将本机 Orca 确立为 Self.os 的研发编排中心，建立不依赖单一模型供应商的角色体系，详见 [研发编排手册](ORCHESTRATION.md)。
 
-- **角色与主备模型**：Planner 与独立 Reviewer 首选 Codex（`gpt-6.3-astra`），额度耗尽或不可用时由 Gemini 高级模型（`antigravity` / `gemini-4-neon`）接管，额度恢复后可反向接手；Developer 首选 Antigravity 中的 Gemini Helium（`gemini-helium`）；测试验证结合 `npm.cmd run check` 与 Orca 内置浏览器实测。
+- **角色与主备模型**：Planner 首选 Codex（`gpt-6.3-astra`），额度耗尽或不可用时由 Gemini 高级模型（`antigravity` / `gemini-4-neon`）接管，额度恢复后可反向接手；Developer 首选 Antigravity 中的 Gemini Helium（`gemini-helium`）；独立 Reviewer 首选 Codex，备用按用户确认的**方案 A**默认使用 `antigravity` / `gemini-4-neon`（`--effort medium`），明确小修复的复审由当前 Planner 主会话直接核验以节省额度；测试验证结合 `npm.cmd run check` 与 Orca 内置浏览器实测。
 - **核心原则**：项目的长期记忆属于 Self.os（Git 与 `docs/`），模型是可替换的。每次规划换班在 [ORCHESTRATION.md](ORCHESTRATION.md) 留下交接快照。
 - **工具边界**：保留 Superpowers（TDD 与审查规范）和 Ralph（单执行器连续循环备选），禁止 Orca 与 Ralph 同时调度同一任务或同一工作树。
-- **演进验证**：先以 P1.2 / WS-02 跑通完整编排闭环，后续再视需要扩展任务队列与有边界的连续开发。这套体系同时作为未来 Self.os 自主项目引擎的真实试验场。
+- **演进验证**：已于 2026-12-30 通过 P1.2 / WS-02（`6905151`）实战跑通完整 Orca 编排闭环（含独立审查发现 R1-1/R1-2/R1-3、发回原 Developer 修复、复审通过与隔离浏览器 5 组实测），后续视需要扩展任务队列与有边界的连续开发。这套体系同时作为未来 Self.os 自主项目引擎的真实试验场。
 
 ## 记录后续决定
 
