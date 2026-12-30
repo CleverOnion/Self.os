@@ -2,20 +2,14 @@
 
 更新于 2026-12-30。收件箱验收基线为 `9a9d0d6`，视觉样板实现为 `7dc3274`。精确版本看 `git log -1 --oneline`。本页由主会话维护。
 
-## 当前里程碑 · VIS-01
+## 当前里程碑 · P1.1
 
-[视觉基准](superpowers/specs/2026-12-30-studio-finish-design.md) 和 [实施计划](superpowers/plans/2026-12-30-studio-finish.md) 已写入分支 `phase1/studio-finish`。样板完成本地测试与浏览器检查，待用户体验，尚未合入 `main`。可在[工作室](http://127.0.0.1:5173/?studio=phase1) 查看研究室近景和夜间窗景。
-
-## 下一步
-
-**想法收件箱已验收，当前没有待执行的故事。** 见 [收件箱计划](superpowers/plans/001-inbox.md)、[PRD](../scripts/ralph/prd.json) 和 [执行记录](../scripts/ralph/progress.txt)。本阶段结束后，Ralph 预检会报告没有可选任务。
-
-确认样板方向后，按[路线图](ROADMAP.md) 拆分 P1.1 世界数据模型和稳定 ID。候选体验是在研究室工位放一个可点击的收件箱，显示真实待处理数量，点击打开现有列表。沿用顶部入口，归档与恢复同步改变数量，重新加载不重复创建物件。尚未立项，不启动新循环。
+[世界数据模型计划](superpowers/plans/002-world-model.md) · [任务清单](../scripts/ralph/prd.json) · [执行记录](../scripts/ralph/progress.txt)。主会话依次处理 WM-01 和 WM-02，不另开写入循环。用户已认可 VIS-01，`main` 已快进到 `bdda147`。
 
 | 项目 | 接手信息 |
 |---|---|
 | 开发目录 | `F:\code\new\Self.os`，本地 Git，未配置远程 |
-| 分支 | `main` 保留已验收版本，`phase1/studio-finish` 保存视觉样板。启动前核实实际分支和干净状态 |
+| 分支 | `main` 保留已验收版本，`ralph/world-model` 开发 P1.1。启动前核实实际分支和干净状态 |
 | 协调者 | Codex 置顶的「Self.os · 主会话｜产品与开发」。每项任务独立交接，验收后归档执行会话 |
 | 运行 | `npm.cmd run dev` 打开 [本地工作室](http://127.0.0.1:5173/)，顶部「想法」可录入、归档与恢复。`npm.cmd run check` 测试并构建 |
 | 工具 | Ralph 默认 Codex，可选 Claude Code。Superpowers 7.1.0。Claude 已通过本机配置预检，上次实际模型请求返回 HTTP 402，额度恢复情况未验证 |

@@ -1,46 +1,32 @@
 {
   "project": "Self.os",
-  "branchName": "ralph/idea-inbox",
-  "description": "3D 工作室的个人想法收件箱。参见 docs/superpowers/plans/001-inbox.md。",
+  "branchName": "ralph/world-model",
+  "description": "P1.1 让现有工作室通过稳定 ID 关联，见 docs/superpowers/plans/002-world-model.md。",
   "userStories": [
     {
-      "id": "IN-01",
-      "title": "持久化手动输入",
-      "description": "持久化手动输入",
+      "id": "WM-01",
+      "title": "定义可序列化的世界与引用校验",
+      "description": "让成员、工位、房间、物品与桥梁在重排和重建后仍可按 ID 找到。",
       "acceptanceCriteria": [
-        "用具名导出 createInbox(storage) 提供 list() 和 add(text)，使用 self.os.inbox.v1。",
-        "记录包含 id、text、source=manual、status=pending、createdAt。拒绝空白，去除首尾空白，最新在前。",
-        "存储损坏或写入失败须报错且不覆盖原数据。用 Node 内置测试覆盖重载和异常。",
-        "npm run check 通过。"
+        "纯数据可 JSON 往返，默认工作室各次创建互相独立。",
+        "拒绝重复 ID、悬空引用、重复占位、无效坐标和版本。重排不改变归属。",
+        "npm.cmd run check 通过。"
       ],
       "priority": 1,
-      "passes": true,
+      "passes": false,
       "notes": ""
     },
     {
-      "id": "IN-02",
-      "title": "把收件箱接入 3D 工作室",
-      "description": "把收件箱接入 3D 工作室",
+      "id": "WM-02",
+      "title": "从世界数据构建画布并兼容旧布局",
+      "description": "移动房间、查看成员、召集和返回工位时使用稳定 ID，保留原有体验。",
       "acceptanceCriteria": [
-        "在原界面打开收件箱，支持录入、浏览、刷新后保留，失败保留草稿。",
-        "文本安全显示，界面适配手机，保留会议功能。",
-        "npm run check 通过。"
+        "旧桌面与竖屏布局按固定 ID 映射，损坏布局整体回退，读取不重写。",
+        "画布使用世界数据生成成员、工位、主要物品和关联路径。",
+        "npm.cmd run check 通过，浏览器验证夜景、成员与工位、布置重载、会议、收件箱和手机视图。"
       ],
       "priority": 2,
-      "passes": true,
-      "notes": ""
-    },
-    {
-      "id": "IN-03",
-      "title": "归档和恢复想法",
-      "description": "归档和恢复想法",
-      "acceptanceCriteria": [
-        "按 ID 归档和恢复单条想法，默认只看待处理，可切换归档视图。",
-        "保留 ID、内容、来源和创建时间。覆盖刷新后的状态与未知 ID。",
-        "npm run check 通过。"
-      ],
-      "priority": 3,
-      "passes": true,
+      "passes": false,
       "notes": ""
     }
   ]

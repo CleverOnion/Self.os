@@ -5,7 +5,7 @@
 ## 新会话的前五分钟
 
 1. 核对根目录、分支、提交、未提交内容和锁。若存在未交接的写入，先查看差异和执行记录。保留原工作，避免另起一个写入者。
-2. 读 [AGENTS.md](../AGENTS.md)、[状态页](STATUS.md) 和 [当前计划](superpowers/plans/001-inbox.md)。Claude Code 的 [根入口](../CLAUDE.md) 已引用前两份。
+2. 读 [AGENTS.md](../AGENTS.md)、[状态页](STATUS.md) 和 [当前计划](superpowers/plans/002-world-model.md)。Claude Code 的 [根入口](../CLAUDE.md) 已引用前两份。
 3. 对照 [PRD](../scripts/ralph/prd.json) 的 `branchName`、各故事的 `priority` 与 `passes`，再读 [进度日志](../scripts/ralph/progress.txt)。对照最近提交和测试，留意“工作者已完成、主会话待验收”的差别。
 4. 新功能先读 [愿景](PRODUCT.md)、[决策](DECISIONS.md) 和 [路线图](ROADMAP.md)。涉及后台、长期立项时再读 [架构](ARCHITECTURE.md) 与 [项目引擎](PROJECT-ENGINE.md)。不需每轮都装载所有文档。
 5. 用一句话确认这轮要解决的问题、文件范围、验收方式和明确不做的事。只接手讨论时不用运行开发任务。
