@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- **Phase 1 已完成并合入 `main`**。下一阶段为 Phase 2 Agent 运行时，待定义首个可恢复的真实任务、授权与验收范围，见[路线图](ROADMAP.md)。
+- **Phase 1 已完成并合入 `main`**。Phase 2 在 `phase2/agent-runtime` 完成了 [P2-00 接入审查](ROADMAP.md#p2-00-接入审查)。首项任务待定，运行时代码尚未开始。
 - 主会话使用 Codex。编码和独立审查分别通过 Orca 派发 Codex Medium，明确指定推理档位，见[交接快照](ORCHESTRATION.md)。
 - `npm.cmd run dev` 启动[本地工作室](http://127.0.0.1:5173/)，`npm.cmd run check` 运行测试与构建。世界和实验记录在当前浏览器保存。角色动作是本地演示，尚无后台 Agent、跨设备同步、连接器或自动发布。
 
