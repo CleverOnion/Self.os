@@ -2,6 +2,8 @@ import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import {bindInbox} from './inbox-view.js'
 import {createWorld, indexWorld, applyLayout} from './world.js'
+import {validateCatalogObject} from './asset-catalog.js'
+import {renderCatalogObject} from './asset-renderer.js'
 import {resolveRoomPosition} from './world-geometry.js'
 import {captureLayout, restoreLayout} from './layout-snapshot.js'
 import {createLayoutStore} from './layout-store.js'
@@ -38,9 +40,18 @@ function loadStudioWorld(){
   if(Array.isArray(extra)){
    for(const item of extra){
     if(!item||typeof item!=='object'||Array.isArray(item))throw new Error('Invalid preview room')
-    const {bridge,...roomData}=item
+    const {bridge,objects:roomObjs,...roomData}=item
     const roomCopy=structuredClone(roomData)
     candidate.rooms.push(roomCopy)
+    if(roomObjs!==undefined){
+     if(!Array.isArray(roomObjs))throw new Error('Invalid preview objects')
+     for(const obj of roomObjs){
+      if(!obj||typeof obj!=='object'||Array.isArray(obj))throw new Error('Invalid preview object')
+      const objCopy=structuredClone(obj)
+      if(objCopy.roomId===undefined)objCopy.roomId=roomCopy.id
+      candidate.objects.push(objCopy)
+     }
+    }
     if(bridge!==undefined){
      candidate.bridges.push(structuredClone(bridge))
     }else{
@@ -83,7 +94,7 @@ function loadStudioWorld(){
 const {world:studio,preview:previewMode,extraRoomIds,previewInitialCoords}=loadStudioWorld()
 const index=indexWorld(studio), hubId=index.hub.id
 const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
-const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), paths=new Map()
+const roomViews=new Map(), roomLights=new Map(), botViews=new Map(), objectViews=new Map(), paths=new Map()
 const rooms=[],bots=[],glows=[],screens=[],leaves=[0x468844,0x629e42,0x88be43,0x377759]
 let night=false
 let seed=329;const rnd=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
@@ -466,6 +477,8 @@ function attachRoomLight(view){
  roomLights.set(id,l)
  return l
 }
+const assetPalette={cream,white,oak,light,wood,dark,black,gold,red,mint,blue,lilac,pink}
+const assetCtx={group,box,ball,cy,ring,rod,shadow,panel,art,plant,poster,books,mug,lamp,monitor,keyboard,cabinet,shelf,board,palette:assetPalette}
 function mountRoom(model){
  if(roomViews.has(model.id))return roomViews.get(model.id)
  const {id,x,z,yaw}=model
@@ -481,11 +494,18 @@ function mountRoom(model){
  }
  populateRoomProps(g,model,spec)
  batch(g)
+ const roomObjList=index.roomObjects.get(id)||[]
+ for(const item of roomObjList){
+  const normalized=validateCatalogObject(item,model)
+  const objGroup=renderCatalogObject(assetCtx,g,normalized)
+  objectViews.set(item.id,{item,spec:normalized,g:objGroup,roomId:id})
+ }
  const view={model,g,spec,fabric,tag:null}
  roomViews.set(id,view)
  rooms.push(view)
  attachRoomLight(view)
  attachRoomTag(view)
+ if(roomObjList.length>0)applyLighting()
  return view
 }
 for(const model of studio.rooms)if(model.id!==hubId&&!extraRoomIds.has(model.id))mountRoom(model)
@@ -517,7 +537,7 @@ rooms.push(hubView)
 attachRoomLight(hubView)
 attachRoomTag(hubView)
 for(const model of studio.rooms)if(extraRoomIds.has(model.id))mountRoom(model)
-let bridgeLayer=group(scene),meeting=false,edit=false,selected=null,meetingTime=0,clock=0
+let bridgeLayer=group(scene),meeting=false,edit=false,selected=null,selectedObject=null,meetingTime=0,clock=0
 const eyeMat=new T.MeshBasicMaterial({color:0xd1ffff})
 function buildBot(agent,i){
  const {id,color:c}=agent,station=index.stations.get(agent.stationId)
@@ -676,7 +696,7 @@ function placeTags(){
   if(r.model.id!==hubId&&cos(angle)*r.g.position.z+sin(angle)*r.g.position.x<-.25){
    y-=scale*zoom*((labelSpec?.backOffset??2.865)*cos(elev)+2.04*sin(elev))+(mobile()?17:24)
   }else y+=scale*zoom*(r.model.id===hubId?2.7:(labelSpec?.frontOffset??2.28))*sin(elev)+11
-  let visible=zoom<1.68&&!selected&&!focus&&x>28&&x<W-28&&y>(mobile()?115:80)&&y<H-73&&used.every(p=>Math.abs(x-p[0])>81||Math.abs(y-p[1])>30)
+  let visible=zoom<1.68&&!selected&&!selectedObject&&!focus&&x>28&&x<W-28&&y>(mobile()?115:80)&&y<H-73&&used.every(p=>Math.abs(x-p[0])>81||Math.abs(y-p[1])>30)
   if(visible)used.push([x,y])
   r.tag.hidden=!visible;r.tag.style.transform='translate3d('+Math.round(x)+'px,'+Math.round(y)+'px,0) translate(-50%,0)'
  }
@@ -688,7 +708,7 @@ function placeTags(){
  }
 }
 function banner(text='',timeout=0){clearTimeout(notice);$('#banner').textContent=text;$('#banner').hidden=!text;if(timeout)notice=setTimeout(()=>banner(),timeout)}
-function closePanel(){dialog.close();$('#inspector').hidden=true;selected=null;focus=null}
+function closePanel(){dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
 function fit(reset=true){
  closePanel()
  if(reset){aGoal=Math.round(aGoal/tau)*tau;eGoal=mobile()?.81:.56}
@@ -866,6 +886,39 @@ function buttonList(roomId){
   '<button class="person" data-action="bot:'+agent.id+'">'+smallBot(agent)+htmlText(agent.name)+'<small>'+htmlText(agent.role)+'</small></button>'
  ).join('')
 }
+const CATEGORY_LABEL={furniture:'家具',device:'设备',decor:'装饰'}
+function objectButtonList(roomId){
+ const items=index.roomObjects.get(roomId)
+ if(!items?.length)return ''
+ return '<div style="margin-top:12px"><small>房间物件</small>'+items.map(item=>{
+  const spec=objectViews.get(item.id)?.spec??item
+  const catLabel=CATEGORY_LABEL[spec.category]??''
+  return '<button class="person" data-action="object:'+item.id+'">'+htmlText(spec.label)+'<small>'+htmlText(catLabel)+'</small></button>'
+ }).join('')+'</div>'
+}
+function inspectObject(objectId){
+ if(edit)return
+ const view=objectViews.get(objectId)
+ if(!view)return
+ closePanel()
+ const {spec,roomId,g}=view
+ const model=index.rooms.get(roomId)
+ if(!model)return
+ selected=null;selectedObject=objectId;focus=roomId
+ const catLabel=CATEGORY_LABEL[spec.category]??spec.category
+ const desc=spec.description||'可复用的模块化'+catLabel+'，支持随房间一起自由布置。'
+ $('#details').innerHTML='<h2>'+htmlText(spec.label)+'</h2><small>'+htmlText(catLabel)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(desc)+'</p><button class="cta" data-action="room:'+roomId+'">查看房间</button>'
+ $('#inspector').hidden=false
+ g.updateWorldMatrix(true,false)
+ const pos=g.getWorldPosition(V())
+ aGoal=Math.round(aGoal/tau)*tau+model.yaw*.67;eGoal=.46
+ targetZoom=Math.min(4.5,(W-(mobile()?32:345))/(scale*4.8),(H-(mobile()?375:160))/(scale*3.2))
+ targetZoom=Math.max(1.2,targetZoom)
+ goal.copy(pos);goal.y=Math.max(.55,pos.y+(spec.mount==='wall'?0:.45))
+ let offset=mobile()?0:152/(scale*targetZoom)
+ goal.x+=offset*cos(aGoal);goal.z-=offset*sin(aGoal)
+ if(mobile())goal.y-=Math.min(2.45,103/(scale*targetZoom))
+}
 function inspect(id,isBot){
  if(edit)return
  const view=isBot?botViews.get(id):roomViews.get(id)
@@ -881,10 +934,11 @@ function inspect(id,isBot){
   html='<h2>'+smallBot(agent)+' '+htmlText(agent.name)+'</h2><small>'+htmlText(agent.role)+' · '+htmlText(roomName(model))+'</small><p>'+htmlText(agent.desc)+'</p><div class="state">'+htmlText(state)+'</div><button class="cta" data-action="room:'+view.station.roomId+'">查看工位</button>'
  }else{
   const list=buttonList(id)
+  const objList=objectButtonList(id)
   const empty=model.theme==='workshop'
    ?'<p>自定义工坊 · 暂无常驻成员</p>'
    :'<p>当前房间暂无常驻成员</p>'
-  html='<h2>'+htmlText(roomName(model))+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':(list||empty))
+  html='<h2>'+htmlText(roomName(model))+'</h2>'+(id===hubId?'<p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(meeting?'返回工位':'召集开会')+'</button>':((list||empty)+objList))
  }
  $('#details').innerHTML=html;$('#inspector').hidden=false
  aGoal=Math.round(aGoal/tau)*tau+(meeting?0:model.yaw*.67);eGoal=isBot?.41:.53
@@ -911,6 +965,7 @@ document.addEventListener('click',e=>{
  let cmd=e.target.closest('[data-action]')?.dataset.action
  if(!cmd)return
  if(cmd.startsWith('bot:'))inspect(cmd.slice(4),true)
+ if(cmd.startsWith('object:'))inspectObject(cmd.slice(7))
  if(cmd.startsWith('room:'))inspect(cmd.slice(5),false)
  switch(cmd){
  case 'reset':fit();break
@@ -948,10 +1003,24 @@ function hit(x,y,onlyBot=false){
  cast(x,y);const pool=edit?rooms:onlyBot?bots:[...bots,...rooms]
  const list=ray.intersectObjects(pool.map(b=>b.g).filter(o=>o.visible),true)
  for(let {object:o} of list){
- if(o.material.transparent)continue
- while(o?.parent&&o.parent!==scene)o=o.parent
- if(o?.userData.bot!=null)return {bot:o.userData.bot}
- if(o?.userData.room!=null)return {room:o.userData.room}
+  if(o.material?.transparent)continue
+  if(edit){
+   let node=o
+   while(node?.parent&&node.parent!==scene)node=node.parent
+   if(node?.userData?.room!=null)return {room:node.userData.room}
+   continue
+  }
+  let botId=null,objId=null,roomId=null,node=o
+  while(node&&node!==scene){
+   if(botId==null&&node.userData?.bot!=null)botId=node.userData.bot
+   if(objId==null&&node.userData?.object!=null)objId=node.userData.object
+   if(roomId==null&&node.userData?.room!=null)roomId=node.userData.room
+   node=node.parent
+  }
+  if(botId!=null)return {bot:botId}
+  if(onlyBot)continue
+  if(objId!=null)return {object:objId}
+  if(roomId!=null)return {room:roomId}
  }
  return {}
 }
@@ -999,7 +1068,7 @@ map.onpointermove=e=>{
  }
  if(!drag.moved&&Math.hypot(x-drag.sx,y-drag.sy)<4)return
  drag.moved=true
- if(focus||selected){closePanel()}if(drag.pan)move(x-lx,y-ly)
+ if(focus||selected||selectedObject){closePanel()}if(drag.pan)move(x-lx,y-ly)
  else if(drag.target){
  const p=level(x,y).sub(drag.start).add(drag.origin)
  const {model,g}=drag.target
@@ -1047,6 +1116,7 @@ function release(e){
  if(!drag.moved&&e.type==='pointerup'){
  let h=drag.h
  if(h.bot!=null)inspect(h.bot,true)
+ else if(h.object!=null)inspectObject(h.object)
  else if(h.room!=null)inspect(h.room,false)
  else closePanel()
  }
