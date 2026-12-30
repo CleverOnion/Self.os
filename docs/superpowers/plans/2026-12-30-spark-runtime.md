@@ -27,6 +27,8 @@
 
 ## RT-02 · 火花工位与控制
 
+RT-01 首轮复审发现，失败快照曾占用末批的完成版本。修复后 revision 只随成功写盘推进，storageBlocked 为临时存储保护标志，保护时停用控制。前端按请求顺序处理相同版本的最新响应，允许失败及恢复在同一版本上显示，不能让迟到的响应覆盖新状态。读档失败可能返回版本 0，重连时应重建基线。
+
 只新增 `src/spark-view.js`、`tests/spark-view.test.js`，修改 `src/entry.js`、`src/main.css`，按需修改 `src/index.html`。保持静态版与预览可用。
 
 - [ ] 先运行 node --test tests/spark-view.test.js 观察失败。测试接入开关、乱序、断线与恢复、重复点击、每种状态的可用动作。用可注入的 fetch 和定时器，无真实网络依赖。
