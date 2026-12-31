@@ -18,9 +18,9 @@
 
 验收要点：
 - [ ] 先跑 `node --test tests/capability-runtime.test.js` 观察红灯。实现 `src/capability-registry.js`（冻结 `CAPABILITY_CATALOG`、`SEED_CAPABILITIES`、能力校验/解析/权限子集纯函数）。
-- [ ] 实现 `src/runtime-registry.js`：原子持久化 `.local/runtime-<port>.json`（`.tmp` 刷盘替换 + `sha256` + 独立 `storageBlocked` 不阻断启动）；种子 6 成员初始化；`set_agent_capabilities`、`register_agent`（父级权限子集校验，越权 `403`；工位占用校验 `409`）、`retire_agent`（保护种子成员 `403`）。
-- [ ] 泛化 `src/task-runtime.js`（支持自定义 `agentId` 与 `executor`，默认 `agent-spark` + `maze-batch` 保持原测试零回归），并实现 `src/task-engine.js`：注册 `maze-batch` 执行器、按 `(agentId, executorId)` 管理检查点与恢复（`agent-spark` + `maze-batch` 复用 `.local/spark-<port>.json`，其他成员用 `.local/task-<agentId>-<executorId>-<port>.json`）、启动自动恢复活跃任务、优雅 `close()`。
-- [ ] 扩展 `src/studio-server.js`：新增 `GET/POST /api/runtime`（8 KiB 上限）与 `GET/POST /api/tasks`（1 KiB 上限，未持能力返回 `403`），`/api/spark` 代理到 `taskEngine` 保持 100% 兼容。扩充 `tests/studio-server.test.js` 覆盖 `/api/runtime`、`/api/tasks`、跨重启持久化、权限校验、坏档隔离及既有 `/api/spark` 与 `/api/memory` 全部通过。
+- [ ] 实现 `src/runtime-registry.js`：原子持久化 `.local/runtime-<port>.json`（`.tmp` 刷盘替换 + `sha256` + 独立 `storageBlocked` 坏档回退 6 位种子成员与 `SEED_CAPABILITIES` 且不阻断启动）；`set_agent_capabilities`（带 `parentAgentId` 的涌现成员同步校验父级活跃与权限子集，越权 `403`）、`register_agent`（`id` 全局唯一含已退休返 `409`、非空 `stationId` 必须存在世界模型返 `400`/占用返 `409`、父级权限子集校验 `403`）、`retire_agent`（保护种子成员 `403`、重复退休 `409`）。
+- [ ] 泛化 `src/task-runtime.js`（支持自定义 `agentId` 与 `executor: { id, label, total, accumulate, summarize, validateAggregate, failureMessage }`，不改变 `version: 1` 落盘结构与默认行为，保持原测试零回归），并实现 `src/task-engine.js`：注册 `maze-batch` 执行器、按 `(agentId, executorId)` 管理检查点与恢复（`agent-spark` + `maze-batch` 复用 `.local/spark-<port>.json`，其他成员用双下划线分隔 `.local/task-<agentId>__<executorId>__<port>.json`）、移除能力或退休时先自动暂停运行中任务并 `close()` 停止调度、启动自动恢复活跃任务、优雅 `close()`。
+- [ ] 扩展 `src/studio-server.js`：新增 `GET/POST /api/runtime`（8 KiB 上限）与 `GET/POST /api/tasks`（1 KiB 上限，单查必须成对传 `agentId`+`executorId` 否则 `400`，未持能力返 `403`），`/api/spark` 代理到 `taskEngine` 并校验能力保持默认 100% 兼容。扩充 `tests/studio-server.test.js` 覆盖 `/api/runtime`、`/api/tasks`、移除运行中任务能力自动停机、涌现成员 `set_agent_capabilities` 防越权、跨重启持久化、坏档回退隔离及既有 `/api/spark` 与 `/api/memory` 全部通过。
 
 ## CP-02 · 3D 工作室通用能力宿主（`capability-host.js`）与去角色硬编码重构
 
@@ -29,9 +29,9 @@
 - 修改：`src/spark-view.js`、`src/memory-view.js`、`src/entry.js`、`src/main.css`
 
 验收要点：
-- [ ] 先跑 `node --test tests/capability-host.test.js` 观察红灯。实现 `src/capability-host.js`：门禁零请求（无 meta 或 `?preview=1`）、轮询 `/api/runtime` 并按成员能力动态挂载/卸载 `task.runner:*` / `memory.intake` / `memory.curate` 子模块、支持单成员多能力共存、支持详情面板内动态修改能力绑定（`POST /api/runtime`）、统一提供 2D 标签、3D 桌面状态条色值与 `isAgentWorking(agentId)`。
-- [ ] 泛化 `src/spark-view.js`（支持自定义 `agentId` + `executorId` 对接 `/api/tasks`，默认 `/api/spark` 保持既有 15 项测试零回归）与 `src/memory-view.js`（支持按能力 `'intake'`/`'curate'` 挂载到任意 `agentId`，保持既有 9 项测试零回归）。
-- [ ] 重构 `src/entry.js`：彻底移除 `createSparkView` / `createMemoryView` 直接引用及所有 `agent-spark` / `agent-yaya` / `agent-pudding` 业务分支，统一对接 `capabilityHost`；共享 `placeTags()` 碰撞避让、左前角 3D 状态条对称释放、统一 `#capability-panel` 与 `.capability-open`（含昼夜与 `390×844` 适配）；更新操作指南文案。
+- [ ] 先跑 `node --test tests/capability-host.test.js` 观察红灯。实现 `src/capability-host.js`：门禁零请求（无 meta 或 `?preview=1`）、轮询 `/api/runtime` 并按成员能力动态挂载/卸载 `task.runner:*` / `memory.intake` / `memory.curate` 子槽位（`div[data-capability]`）、支持单成员多能力共存、支持详情面板内动态修改能力绑定（`POST /api/runtime`）、统一提供 1 工位 1 聚合 2D 标签、统一优先级的 3D 桌面状态条色值与 `isAgentWorking(agentId)`。
+- [ ] 泛化 `src/spark-view.js`（`isValidSnapshot` 按传入 `agentId` 校验，支持 `executorId` 对接 `/api/tasks`，默认 `/api/spark` 保持既有 15 项测试零回归）与 `src/memory-view.js`（支持 `mountMode(container, 'intake' | 'curate')` 双独立槽位同时挂载与独立卸载，保留 `mount(container, agentId)` 兼容既有 9 项测试）。
+- [ ] 重构 `src/entry.js`：彻底移除 `createSparkView` / `createMemoryView` 直接引用及所有 `agent-spark` / `agent-yaya` / `agent-pudding` 业务分支，统一对接 `capabilityHost`；共享 `placeTags()` 碰撞避让、书桌左前角 `z = station.z + 0.41` 3D 状态条避开实验室试剂瓶与各书桌咖啡杯并对称释放、统一 `#capability-panel` 与 `.capability-open`（含昼夜与 `390×844` 适配）；更新操作指南文案。
 - [ ] `tests/capability-host.test.js` 覆盖：静态/`?preview=1` 零请求、动态给 `agent-whale` 绑定 `task.runner:maze-batch` 自动出现标签与面板、单成员同时持有 `memory.intake` + `task.runner:maze-batch` 不串位、移除能力后自动隐藏标签与停止轮询、断线与 `storageBlocked` 禁用操作。
 
 ## CP-03 · Planner 综合验收
