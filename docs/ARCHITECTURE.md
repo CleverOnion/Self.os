@@ -49,9 +49,17 @@
 
 [布局存储](../src/layout-store.js) 使用 `self.os.layout.v1.desktop` 和 `self.os.layout.v1.portrait`，兼容迁移旧键 `self-studio-3d-v2` 和 `self-studio-3d-v2-p`。[自定义世界](../src/custom-world-store.js) 保存在 `self.os.world.custom.v1`，便签与实验分别使用 `self.os.object.notes.v1`、`self.os.object.experiments.v1`。切换域名、端口或浏览器后数据可能不可见。没有服务端副本、并发合并或自动备份。
 
-## 目标架构 · 六个引擎
+## 目标架构 · 通用底座与六个引擎
 
-以下是讨论形成的职责划分。实现初期可在同一应用内分模块，部署方式待定。
+按 [D11 · 一步到位通用化底座（U0）](DECISIONS.md)，Self.os 坚持「**能力属于协议，Agent 与空间按需求自然涌现**」原则：
+
+- **极简初始世界（单核心内核）**：默认世界仅包含中央广场（Hub）、核心中枢与 1 位核心调度内核（统筹理解、记忆与调度）；具体职能 Agent、工位与工坊均通过统一涌现协议在 3D 世界中动态生长、休眠或退休（经典 4 房 6 人场景保留为可选预设 `?preset=classic`）。
+- **通用 Skill & Run 协议**：一切可执行能力以自描述 Skill 清单（`id`、`inputSchema`、`outputKind`、`permissions`）注册，共享同一套检查点、控制与审计通道；迷宫批量实验退居为普通示例 Skill。
+- **世界级共享记忆总线**：记忆与来源授权属于整个工作室基础设施，不绑死在某个角色的抽屉内；任何获授权 Agent 按权限范围读写与引用。
+- **声明式 5 原语前端宿主**：实体检视器、Schema 表单与运行控制、通用结果与沙箱视口、统一授权与引擎预算中心、世界动态时间线。
+- **受控本机智能引擎适配层（`EngineProvider`）**：坚持本地运行，支持显式配置本机 CLI（白名单无 shell 注入）、OpenAI 兼容网关或自备 API Key；默认关闭、硬日限额、审计可追溯、绝不向前端或 Git 泄露密钥。
+
+以下是六个领域引擎的长期职责划分，实现初期在同一本机应用内分模块运行。
 
 ```mermaid
 flowchart TD
