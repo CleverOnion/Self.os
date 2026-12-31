@@ -1,5 +1,8 @@
 const RUNTIME_META_SELECTOR = 'meta[name="self-os-runtime"][content="spark-v1"]'
 const DEFAULT_API_PATH = '/api/spark'
+const DEFAULT_TASKS_API_PATH = '/api/tasks'
+const DEFAULT_AGENT_ID = 'agent-spark'
+const DEFAULT_EXECUTOR_LABEL = '迷宫批量实验'
 const DEFAULT_RUNNING_INTERVAL = 1000
 const DEFAULT_IDLE_INTERVAL = 2500
 
@@ -49,12 +52,12 @@ export function isRuntimeEnabled({
   return Boolean(doc.querySelector(RUNTIME_META_SELECTOR))
 }
 
-function isValidSnapshot(data) {
+function isValidSnapshot(data, expectedAgentId = DEFAULT_AGENT_ID) {
   return Boolean(
     data &&
     typeof data === 'object' &&
     !Array.isArray(data) &&
-    data.agentId === 'agent-spark' &&
+    data.agentId === expectedAgentId &&
     (data.runId === null || typeof data.runId === 'string') &&
     Number.isSafeInteger(data.revision) && data.revision >= 0 &&
     Number.isSafeInteger(data.controlVersion) && data.controlVersion >= 0 &&
@@ -193,14 +196,19 @@ export function formatSparkSummary(state) {
 
 export function createSparkController({
   enabled = false,
+  agentId = DEFAULT_AGENT_ID,
+  executorId = null,
   fetch: fetchImpl = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null,
   setTimeout: setTimeoutImpl = globalThis.setTimeout?.bind(globalThis),
   clearTimeout: clearTimeoutImpl = globalThis.clearTimeout?.bind(globalThis),
   onChange = () => {},
-  apiPath = DEFAULT_API_PATH,
+  apiPath = executorId ? DEFAULT_TASKS_API_PATH : DEFAULT_API_PATH,
   runningInterval = DEFAULT_RUNNING_INTERVAL,
   idleInterval = DEFAULT_IDLE_INTERVAL
 } = {}) {
+  const getUrl = executorId
+    ? `${apiPath}?agentId=${encodeURIComponent(agentId)}&executorId=${encodeURIComponent(executorId)}`
+    : apiPath
   let disposed = false
   let timer = null
   let requestSeq = 0
@@ -209,16 +217,20 @@ export function createSparkController({
   let inFlightControl = false
   let loading = false
   let online = true
+  let forbidden = false
   let pendingAction = null
   let snapshot = null
   let error = null
   let notice = null
 
   function getState() {
-    const actions = (!enabled || inFlightControl) ? [] : getAvailableActions(snapshot, online)
+    const actions = (!enabled || inFlightControl || forbidden) ? [] : getAvailableActions(snapshot, online)
     return {
       enabled: Boolean(enabled),
+      agentId,
+      executorId,
       online,
+      forbidden,
       loading,
       busy: inFlightControl,
       pendingAction,
@@ -243,7 +255,7 @@ export function createSparkController({
 
   function schedule() {
     clearTimer()
-    if (disposed || !enabled || !setTimeoutImpl) return
+    if (disposed || !enabled || forbidden || !setTimeoutImpl) return
     const delay = (online && snapshot?.status === 'running') ? runningInterval : idleInterval
     timer = setTimeoutImpl(() => {
       timer = null
@@ -260,20 +272,21 @@ export function createSparkController({
   }
 
   async function refresh({ keepNotice = false } = {}) {
-    if (disposed || !enabled || !fetchImpl || inFlightControl) return false
+    if (disposed || !enabled || !fetchImpl || inFlightControl || forbidden) return false
     clearTimer()
     const seq = ++requestSeq
     if (!snapshot) loading = true
     try {
-      const res = await fetchImpl(apiPath, { cache: 'no-store' })
+      const res = await fetchImpl(getUrl, { cache: 'no-store' })
       if (disposed) return false
       if (seq < acceptedSeq || seq < minSeq) return false
       const data = await readJsonSafe(res)
       if (disposed) return false
       if (seq < acceptedSeq || seq < minSeq) return false
-      if (res.ok && isValidSnapshot(data)) {
+      if (res.ok && isValidSnapshot(data, agentId)) {
         acceptedSeq = seq
         online = true
+        forbidden = false
         loading = false
         snapshot = data
         if (data.storageBlocked) {
@@ -287,7 +300,18 @@ export function createSparkController({
         schedule()
         return true
       }
-      if (res.status === 500 && isValidSnapshot(data)) {
+      if (res.status === 403) {
+        acceptedSeq = seq
+        loading = false
+        online = true
+        forbidden = true
+        error = data?.error || '该成员尚未获得此任务执行能力。'
+        notice = error
+        clearTimer()
+        emit()
+        return false
+      }
+      if (res.status === 500 && isValidSnapshot(data, agentId)) {
         acceptedSeq = seq
         online = true
         loading = false
@@ -318,7 +342,7 @@ export function createSparkController({
   }
 
   async function send(action) {
-    if (disposed || !enabled || !fetchImpl || inFlightControl) return false
+    if (disposed || !enabled || !fetchImpl || inFlightControl || forbidden) return false
     const allowed = getAvailableActions(snapshot, online)
     if (!allowed.includes(action)) return false
 
@@ -331,11 +355,19 @@ export function createSparkController({
     error = null
     emit()
 
-    const payload = {
-      action,
-      runId: snapshot.runId,
-      controlVersion: snapshot.controlVersion
-    }
+    const payload = executorId
+      ? {
+        action,
+        agentId,
+        executorId,
+        runId: snapshot.runId,
+        controlVersion: snapshot.controlVersion
+      }
+      : {
+        action,
+        runId: snapshot.runId,
+        controlVersion: snapshot.controlVersion
+      }
 
     let shouldRefreshAfterConflict = false
     try {
@@ -349,9 +381,10 @@ export function createSparkController({
       const data = await readJsonSafe(res)
       if (disposed) return false
 
-      if (res.ok && isValidSnapshot(data)) {
+      if (res.ok && isValidSnapshot(data, agentId)) {
         acceptedSeq = seq
         online = true
+        forbidden = false
         snapshot = data
         if (data.storageBlocked) {
           error = data.error || '检查点读写失败，已停止并保护原文件。'
@@ -363,6 +396,16 @@ export function createSparkController({
         return true
       }
 
+      if (res.status === 403) {
+        acceptedSeq = seq
+        online = true
+        forbidden = true
+        error = data?.error || '该成员尚未获得此任务执行能力。'
+        notice = error
+        clearTimer()
+        return false
+      }
+
       if (res.status === 409) {
         acceptedSeq = seq
         online = true
@@ -371,7 +414,7 @@ export function createSparkController({
         return false
       }
 
-      if (res.status === 500 && isValidSnapshot(data)) {
+      if (res.status === 500 && isValidSnapshot(data, agentId)) {
         acceptedSeq = seq
         online = true
         snapshot = data
@@ -428,12 +471,12 @@ function el(doc, tag, className, text) {
   return node
 }
 
-function createPanelNodes(doc, onAction) {
+function createPanelNodes(doc, onAction, executorLabel = DEFAULT_EXECUTOR_LABEL) {
   const root = el(doc, 'section', 'spark-panel')
-  root.setAttribute('aria-label', '迷宫批量实验')
+  root.setAttribute('aria-label', executorLabel)
 
   const head = el(doc, 'div', 'spark-head')
-  const title = el(doc, 'strong', 'spark-title', '迷宫批量实验')
+  const title = el(doc, 'strong', 'spark-title', executorLabel)
   const pill = el(doc, 'span', 'spark-pill', '连接中…')
   pill.setAttribute('role', 'status')
   head.append(title, pill)
@@ -529,14 +572,19 @@ function renderResultBox(doc, container, result, total) {
 
 export function createSparkView({
   enabled = false,
+  agentId = DEFAULT_AGENT_ID,
+  executorId = null,
+  executorLabel = DEFAULT_EXECUTOR_LABEL,
+  createBadge = true,
   stationId = '',
   doc = typeof document !== 'undefined' ? document : null,
   labelsContainer = null,
   onSelectSpark = () => {},
+  onChange = () => {},
   fetch: fetchImpl,
   setTimeout: setTimeoutImpl,
   clearTimeout: clearTimeoutImpl,
-  apiPath = DEFAULT_API_PATH
+  apiPath = executorId ? DEFAULT_TASKS_API_PATH : DEFAULT_API_PATH
 } = {}) {
   let mountContainer = null
   let panelNodes = null
@@ -545,18 +593,23 @@ export function createSparkView({
 
   const controller = createSparkController({
     enabled,
+    agentId,
+    executorId,
     fetch: fetchImpl,
     setTimeout: setTimeoutImpl,
     clearTimeout: clearTimeoutImpl,
     apiPath,
-    onChange: () => render()
+    onChange: state => {
+      render()
+      onChange(state)
+    }
   })
 
-  if (enabled && doc && labelsContainer) {
+  if (enabled && createBadge && doc && labelsContainer) {
     badge = doc.createElement('button')
     badge.type = 'button'
     badge.className = 'badge spark-badge'
-    badge.dataset.agentId = 'agent-spark'
+    badge.dataset.agentId = agentId
     if (stationId) badge.dataset.stationId = stationId
     badge.dataset.sparkBadge = 'true'
     badge.hidden = true
@@ -572,7 +625,7 @@ export function createSparkView({
     if (badge) {
       badge.dataset.status = summary.badgeTone
       badge.textContent = summary.badgeText
-      badge.setAttribute('aria-label', `火花 · 迷宫批量实验：${summary.badgeText}`)
+      badge.setAttribute('aria-label', `${executorLabel}：${summary.badgeText}`)
     }
 
     if (!mountContainer || !panelNodes) return
@@ -628,7 +681,7 @@ export function createSparkView({
     }
     mountContainer = container
     if (!panelNodes) {
-      panelNodes = createPanelNodes(doc, action => controller.send(action))
+      panelNodes = createPanelNodes(doc, action => controller.send(action), executorLabel)
     }
     container.replaceChildren(panelNodes.root)
     render()

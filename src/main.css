@@ -311,3 +311,40 @@ body.night .memory-evidence-btn{background:#508ef824;border-color:#508ef855;colo
 .memory-mini-btn,.memory-evidence-btn,.memory-btn-sm{min-height:32px}
 .memory-tab{min-height:34px}
 }
+
+/* CP-02 · 通用能力宿主 */
+.capability-badge{height:24px;padding:0 10px;font-size:12px;font-weight:600;border-radius:16px;gap:6px;z-index:1;color:var(--ink)}
+.capability-badge:before{width:7px;height:7px;background:#9a958d}
+.capability-badge[data-status=running]:before{background:#f36324;box-shadow:0 0 0 3px #f363242e}
+.capability-badge[data-status=conflict]:before{background:#d99a1e;box-shadow:0 0 0 3px #d99a1e2e}
+.capability-badge[data-status=paused]:before{background:#d99a1e}
+.capability-badge[data-status=completed]:before,.capability-badge[data-status=active]:before{background:#32a87b}
+.capability-badge[data-status=cancelled]:before{background:#8b8a84}
+.capability-badge[data-status=failed]:before,.capability-badge[data-status=offline]:before{background:#c4442b}
+.capability-badge:hover{box-shadow:0 0 0 2px #ff883f;color:var(--ink)}
+
+#inspector.capability-open{width:min(380px,92vw);max-height:78dvh}
+.capability-host{display:flex;flex-direction:column;gap:10px;margin:12px 0;user-select:text}
+.capability-bindings{padding:11px;border-radius:14px;background:var(--paper);border:1px solid var(--stroke);display:flex;flex-direction:column;gap:8px}
+.capability-bindings-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.capability-bindings-head strong{font-size:13px;font-weight:700;color:var(--ink)}
+.capability-bindings-status{font-size:11px;font-weight:600;color:var(--faint);padding:2px 8px;border-radius:10px;background:#9d92781e;white-space:nowrap}
+.capability-error{margin:0;padding:7px 9px;border-radius:10px;font-size:12px;line-height:1.45;background:#c4442b14;color:#a9321b;border:1px solid #c4442b38}
+body.night .capability-error{background:#c4442b29;color:#ffb4a3;border-color:#ff9a8552}
+.capability-toggle-list{display:flex;flex-direction:column;gap:6px}
+.capability-toggle{display:flex;align-items:flex-start;gap:8px;padding:7px 9px;border-radius:10px;background:var(--panel);border:1px solid var(--stroke);cursor:pointer;transition:border-color .15s}
+.capability-toggle:hover{border-color:#ff883f}
+.capability-toggle input[type=checkbox]{margin:2px 0 0;accent-color:#f36324;flex:none;cursor:pointer}
+.capability-toggle input[type=checkbox]:focus-visible{outline:2px solid #ffa14c;outline-offset:2px}
+.capability-toggle input[type=checkbox]:disabled{cursor:not-allowed;opacity:.5}
+.capability-toggle-meta{display:flex;flex-direction:column;gap:1px;min-width:0}
+.capability-toggle-meta strong{font-size:12px;font-weight:600;color:var(--ink)}
+.capability-toggle-meta small{font-size:11px;line-height:1.35;color:var(--faint)}
+.capability-slots{display:flex;flex-direction:column;gap:8px}
+.capability-slot>.spark-panel,.capability-slot>.memory-panel{margin:0}
+
+@media(max-width:760px){
+#inspector.capability-open{width:auto;max-height:58dvh;padding:15px 16px}
+.capability-badge{font-size:11px;height:22px;padding:0 8px}
+.capability-toggle{padding:8px 10px}
+}

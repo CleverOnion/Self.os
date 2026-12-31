@@ -418,19 +418,21 @@ function clearHighlightClasses(node) {
 
 export function createMemoryView({
   enabled = false,
+  createBadges = true,
   stations = {},
   doc = typeof document !== 'undefined' ? document : null,
   labelsContainer = null,
   getStorage = () => (typeof window !== 'undefined' ? window.localStorage : null),
   onSelectAgent = () => {},
+  onChange = () => {},
   fetch: fetchImpl,
   setTimeout: setTimeoutImpl,
   clearTimeout: clearTimeoutImpl,
   apiPath = MEMORY_API_PATH,
   pollInterval = DEFAULT_POLL_INTERVAL
 } = {}) {
-  let mountContainer = null
-  let activeAgentId = null
+  let intakeContainer = null
+  let curateContainer = null
   let activeTab = 'facts'
   let localMessage = null
   let highlightEventId = null
@@ -451,10 +453,13 @@ export function createMemoryView({
     clearTimeout: clearTimeoutImpl,
     apiPath,
     pollInterval,
-    onChange: () => render()
+    onChange: state => {
+      render()
+      onChange(state)
+    }
   })
 
-  if (enabled && doc && labelsContainer) {
+  if (enabled && createBadges && doc && labelsContainer) {
     for (const agentId of [YAYA_AGENT_ID, PUDDING_AGENT_ID]) {
       const badge = el(doc, 'button', 'badge memory-badge')
       badge.type = 'button'
@@ -1279,29 +1284,48 @@ export function createMemoryView({
     if (!enabled) return
     const state = controller.getState()
     renderBadges(state)
-    if (!mountContainer || !activeAgentId) return
-    if (activeAgentId === YAYA_AGENT_ID) renderYaya(state)
-    else if (activeAgentId === PUDDING_AGENT_ID) renderPudding(state)
+    if (intakeContainer) renderYaya(state)
+    if (curateContainer) renderPudding(state)
+  }
+
+  function mountMode(container, mode) {
+    if (!enabled || !doc || !container) return
+    if (mode !== 'intake' && mode !== 'curate') return
+    const nodes = mode === 'intake' ? ensureYayaNodes() : ensurePuddingNodes()
+    const current = mode === 'intake' ? intakeContainer : curateContainer
+    if (current === container && container.contains(nodes.root)) {
+      if (mode === 'intake') renderYaya(controller.getState())
+      else renderPudding(controller.getState())
+      return
+    }
+    if (mode === 'intake') intakeContainer = container
+    else curateContainer = container
+    localMessage = null
+    container.replaceChildren(nodes.root)
+    if (mode === 'intake') renderYaya(controller.getState())
+    else renderPudding(controller.getState())
+  }
+
+  function unmountMode(mode) {
+    if (mode === 'intake') intakeContainer = null
+    else if (mode === 'curate') curateContainer = null
   }
 
   function mount(container, agentId) {
     if (!enabled || !doc || !container) return
     if (agentId !== YAYA_AGENT_ID && agentId !== PUDDING_AGENT_ID) return
-    const nodes = agentId === YAYA_AGENT_ID ? ensureYayaNodes() : ensurePuddingNodes()
-    if (mountContainer === container && activeAgentId === agentId && container.contains(nodes.root)) {
-      render()
-      return
+    if (agentId === YAYA_AGENT_ID) {
+      if (curateContainer === container) curateContainer = null
+      mountMode(container, 'intake')
+    } else {
+      if (intakeContainer === container) intakeContainer = null
+      mountMode(container, 'curate')
     }
-    mountContainer = container
-    activeAgentId = agentId
-    localMessage = null
-    container.replaceChildren(nodes.root)
-    render()
   }
 
   function unmount() {
-    mountContainer = null
-    activeAgentId = null
+    intakeContainer = null
+    curateContainer = null
   }
 
   function getBadge(agentId) {
@@ -1333,8 +1357,8 @@ export function createMemoryView({
     controller.dispose()
     for (const badge of badges.values()) badge.remove()
     badges.clear()
-    mountContainer = null
-    activeAgentId = null
+    intakeContainer = null
+    curateContainer = null
     yayaNodes = null
     puddingNodes = null
   }
@@ -1347,6 +1371,8 @@ export function createMemoryView({
     getState: () => controller.getState(),
     mount,
     unmount,
+    mountMode,
+    unmountMode,
     getBadge,
     updateBadgePosition,
     dispose
