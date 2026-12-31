@@ -120,5 +120,5 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 - 2026-12-31 主会话由 Antigravity `gemini-4-neon` 推进（Codex 额度已恢复，可随时反向接手）；Developer 为 `gemini-helium` Medium，独立 Reviewer 为 `gemini-4-neon` Medium。
 - **Phase 2（`a4fb30d`）、Phase 3（`915bdc4`）、D10 通用能力协议（`b2fd386`）与 D11 / U0 通用底座（`21a78a2`）** 均已验收并推送至 `origin/main`（214/214 全绿）。
-- **D12 终极思想对齐已留迹落盘**：新增顶层宪章 [VISION.md](VISION.md)，更新 `DECISIONS.md`（D12）、`PRODUCT.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`STATUS.md`、`AGENTS.md` 与 `README.md`，明确 `C -> A/B`、`自我演进 -> 能力进化、组织涌现`、不可变微内核 vs 可自由进化层边界、前台自然对话共创 + 后台自主心跳、允许 Agent 自主定义新奇 3D 建筑与装置、聚焦纯粹私有系统，并将后续主干重排为 **`E1 -> E2 -> E3 -> E4`**。
+- **D12 终极思想对齐已留迹落盘**：新增顶层宪章 [VISION.md](VISION.md)，更新 `DECISIONS.md`（D12）、`PRODUCT.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`STATUS.md`、`AGENTS.md`、`CLAUDE.md` 与 `README.md`，完整确立 `C -> A/B`、`自我演进 -> 能力进化、组织涌现`、以主人为土壤的多心智共生文明、三路原始信号驱动、**宏观慢而深 / 微观高频活跃**节奏、可热插拔 API Key 多模型池、层级三可演化画布 + 空间新陈代谢、不可变微内核红线与纯粹私有焦点，并将后续主干重排为 **`E1 -> E2 -> E3 -> E4`**。
 - 下一步：与用户确认本轮宪章留迹（及是否推送至 `origin/main`），随即启动 **E1 · 唤醒母体大脑与自然共创** 的架构与设计规格。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
