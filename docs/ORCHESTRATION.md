@@ -118,11 +118,12 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 ## 当前规划器交接快照
 
-- 2026-12-31 主会话由 Antigravity `gemini-4-neon` 持续推进（Codex 额度已过重置时间，可随时反向接手）；Developer 为 `gemini-helium` Medium，独立 Reviewer 为 `gemini-4-neon` Medium。
-- **Phase 2（`a4fb30d`）与 Phase 3（`915bdc4`）** 均已验收并推送至 `origin/main`。
-- **D10 通用能力协议与去角色硬编码（CP-01 ~ CP-03）已全部验收并本地 fast-forward 合入 `main`**（尚未推送 `origin/main`）：
-  - `CP-00` 独立设计检查提前闭环 3 项 P0（撤权/退休自动停机、`set_agent_capabilities` 父级权限子集校验、实验室左前角 3D 状态条前移 `z + 0.41` 避开试剂瓶）与 4 项 P1 契约（`607cd74`）。
-  - `CP-01`（`94a0ee6`）：实现 `capability-registry.js`、`runtime-registry.js`、`task-engine.js`、泛化 `task-runtime.js` 与 `/api/runtime` + `/api/tasks` 接口，独立复审首轮 `APPROVED`（184/184）。
-  - `CP-02`（`6a8c84c`）：实现 `capability-host.js`，泛化 `spark-view.js` 与 `memory-view.js`，重构 `entry.js` 彻底移除角色业务硬编码，独立复审首轮 `APPROVED`（189/189）。
-  - `CP-03`：真实进程验证蓝鲸动态授权执行与跨强杀续跑、涌现成员权限子集 `403` 与退休停机、旧 `/api/spark` 撤权 `403`；隔离浏览器验证蓝鲸多能力面板共存、9 标签桌面与 `390×844` 夜间零重叠、`?preview=1` 零请求、控制台零错误；全量 `npm.cmd run check` 189/189 通过。
-- 下一步：等待用户确认是否体验新通用能力底座、是否推送至 `origin/main`，并开始规划 **Phase 4 · 创造环境**（以通用能力插件形态接入隔离构建与私有作品运行）。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
+- 2026-12-31 主会话由 Antigravity `gemini-4-neon` 推进（Codex 额度已恢复，可随时反向接手）；Developer 为 `gemini-helium` Medium，独立 Reviewer 为 `gemini-4-neon` Medium。
+- **Phase 2（`a4fb30d`）、Phase 3（`915bdc4`）与 D10 通用能力协议（`b2fd386`）** 均已验收并推送至 `origin/main`。
+- **D11 / U0 · 通用底座一步到位收敛（UC-01 ~ UC-04）已全部验收并本地 fast-forward 合入 `main`**（尚未推送 `origin/main`）：
+  - `U0-00` 独立设计检查提前闭环 5 项 P0（预设存储隔离、跨预设与动态 `stationId`、涌现工坊 SSOT 与可重建 `hubSeatsLayer`、`EngineProvider` SSRF/预占预算/CLI 边界、`390×844` 顶栏「中枢」防溢出）及 1 项 P1（`08b6188`）。
+  - `UC-01`（`36a9e79`）：单核心极简世界、预设存储隔离、涌现 Agent 建房/撤回/撤销重做与动态成员导航，R2 复审 `APPROVED`（198/198）。
+  - `UC-02`（`90a0420`）：`skill-registry.js`、`engine-provider.js`、`run-engine.js`、`world-feed.js` 与 `/api/skills`、`/api/runs`、`/api/engine`、`/api/feed`，首轮 `APPROVED`（204/204）。
+  - `UC-03`（`898e321`）+ 浏览器验收修复（`6c98a6d`）：`universal-host.js`、单核心默认画布、统一「中枢」三 Tab、动态 `hubSeatsLayer`、实时 3D 涌现与退休；R2 复审 `APPROVED` + `room-builder` `core` 主题补测（214/214）。
+  - `UC-04`：真实进程（默认引擎 `403`、SSRF `400`、密钥脱敏跨重启、`skill.memory-query`、涌现 SSOT 跨重启）与隔离浏览器（单核心启动、中枢、Schema 表单、实时派生「回声」与「回声工坊」并刷新还原、动态双凳开会、退休清理、`390×844` 夜间零溢出零重叠、`?preset=classic` 与 `?preview=1` 零请求）全部通过。
+- 下一步：等待用户确认是否体验新单核心通用底座（`http://127.0.0.1:5174/`）、是否将 U0 推送至 `origin/main`，并启动 **Phase 4 · 通用创造环境与隔离作品沙箱**。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
