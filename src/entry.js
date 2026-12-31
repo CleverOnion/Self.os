@@ -4,19 +4,20 @@ import {bindInbox} from './inbox-view.js'
 import {createInbox} from './inbox.js'
 import {resolveObjectBinding, getBindingApp, createObjectNotesStore, createExperimentStore} from './object-bindings.js'
 import {bindObjectNotesView, bindExperimentView} from './object-app-view.js'
-import {createWorld, indexWorld, applyLayout} from './world.js'
+import {createWorld, createMinimalWorld, indexWorld, applyLayout, isProtectedRoomId} from './world.js'
 import {listAssets, isCatalogAsset, validateCatalogObject} from './asset-catalog.js'
 import {renderCatalogObject} from './asset-renderer.js'
 import {resolveRoomPosition, validateWorldLayout} from './world-geometry.js'
 import {captureLayout} from './layout-snapshot.js'
 import {createLayoutStore, relocateUnplacedCustomRooms} from './layout-store.js'
-import {createBuildSession} from './world-builder.js'
+import {createBuildSession, addEmergentAgent, removeEmergentAgent} from './world-builder.js'
 import {createCustomWorldStore} from './custom-world-store.js'
 import {studioLight, roomFabricFor, paintWood, paintRug, paintWindow} from './studio-finish.js'
 import {roomLayoutSpec, bridgeRenderPlan} from './room-builder.js'
 import {AGENT_STATES, createAgentDirector} from './agent-navigation.js'
 import {isRuntimeEnabled} from './spark-view.js'
 import {createCapabilityHost} from './capability-host.js'
+import {createUniversalHost} from './universal-host.js'
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)]
 const scene=new T.Scene(), camera=new T.OrthographicCamera(-10,10,6,-6,.1,130)
 const render=new T.WebGLRenderer({canvas:$('#map'),alpha:true,antialias:true,powerPreference:'high-performance'})
@@ -34,14 +35,17 @@ const EDIT_NOTICE='拖动工位岛自由布置 · 自动避让碰撞并连接木
 const COLLISION_NOTICE='与其他房间或会议室太近，已保持安全间距'
 const BUILD_BUSY_NOTICE='请先让成员回到工位，再建造或编辑空间'
 const CUSTOM_PROTECTED_NOTICE='自定义世界存档处于保护状态，本次无法保存'
-const BUILT_IN_ROOM_IDS=new Set(['room-research','room-design','room-dev','room-lab','room-meeting'])
-const hasCustomRooms=w=>w.rooms.some(r=>!BUILT_IN_ROOM_IDS.has(r.id))
+const urlPreset=typeof location!=='undefined'?new URLSearchParams(location.search).get('preset'):null
+const activePreset=urlPreset==='classic'?'classic':'minimal'
+const createBaseWorld=()=>activePreset==='classic'?createWorld():createMinimalWorld()
+const isEmergentRoomModel=r=>r?.emergent===true||(typeof r?.ownerAgentId==='string'&&r.ownerAgentId.length>0)
+const hasCustomRooms=w=>w.rooms.some(r=>!isProtectedRoomId(r.id,w)&&!isEmergentRoomModel(r))
 const initialViewportMode=()=>window.innerWidth<760&&window.innerHeight>window.innerWidth?'portrait':'desktop'
 const roomWall=model=>Number.isFinite(model?.wall)?model.wall:DEFAULT_ROOM_WALL
 const roomAccent=model=>Number.isFinite(model?.accent)?model.accent:DEFAULT_ROOM_ACCENT
 const roomName=model=>typeof model?.name==='string'&&model.name.length>0?model.name:(model?.id??'')
 function loadStudioWorld(){
- const base=createWorld()
+ const base=createBaseWorld()
  const extra=typeof window!=='undefined'?window.__SELF_OS_EXTRA_WORLD__:undefined
  if(extra==null)return {world:base,preview:false,extraRoomIds:new Set(),previewInitialCoords:new Map()}
  try{
@@ -117,15 +121,15 @@ const previewAppStorage=previewMode?createMemoryStorage():null
 const getAppStorage=()=>previewMode?previewAppStorage:window.localStorage
 const objectNotesStore=createObjectNotesStore(getAppStorage)
 const experimentStore=createExperimentStore(getAppStorage)
-const layoutStore=createLayoutStore(()=>window.localStorage)
-const customWorldStore=createCustomWorldStore(()=>window.localStorage)
+const layoutStore=createLayoutStore(()=>window.localStorage,activePreset)
+const customWorldStore=createCustomWorldStore(()=>window.localStorage,activePreset)
 const modeStates={desktop:null,portrait:null}
 let activeMode=null,collisionBannerActive=false
 let customCanSave=false,customStatusMessage='',lastBuildRoomId=null
 let studio=previewWorld
 if(!previewMode){
  const initMode=initialViewportMode()
- const customLoaded=customWorldStore.load(createWorld(),{validateLayout:false})
+ const customLoaded=customWorldStore.load(createBaseWorld(),{validateLayout:false})
  const layoutLoaded=layoutStore.load(initMode,customLoaded.world)
  customCanSave=customLoaded.canSave
  customStatusMessage=customLoaded.message
@@ -148,14 +152,55 @@ const buildSession=createBuildSession(studio)
 const agentDirector=createAgentDirector(studio)
 const labels=$('#labels'), hex=n=>'#'+((Number.isFinite(n)?n:DEFAULT_ROOM_ACCENT)&0xffffff).toString(16).padStart(6,'0')
 const runtimeEnabled=isRuntimeEnabled({doc:document,preview:previewMode,search:typeof location!=='undefined'?location.search:''})
+const hubCenterBtn=$('#hub-center-btn')
+if(hubCenterBtn)hubCenterBtn.hidden=!runtimeEnabled
+function planEmergentWorkshop(spec){
+ const res=addEmergentAgent(studio,{
+  id:spec.id,
+  name:spec.name,
+  role:spec.role,
+  desc:spec.desc,
+  color:spec.avatar?.color,
+  accessory:spec.avatar?.accessory,
+  createWorkshop:true
+ })
+ if(!res.ok)return null
+ const ws=res.workshop
+ const wsPayload=ws?{
+  roomId:ws.id,
+  name:String(ws.name??'').slice(0,40),
+  x:ws.x,
+  z:ws.z,
+  yaw:ws.yaw,
+  width:ws.width,
+  depth:ws.depth,
+  wallSide:ws.wallSide??'right',
+  wall:ws.wall,
+  accent:ws.accent,
+  stationId:res.station.id,
+  deskId:res.desk.id
+ }:undefined
+ return {...spec,workshop:wsPayload}
+}
+const universalHost=createUniversalHost({
+ enabled:runtimeEnabled,
+ doc:document,
+ getMemoryView:()=>capabilityHost.getMemoryView(),
+ onRegisterEmergent:planEmergentWorkshop,
+ onRuntimeRefresh:()=>capabilityHost.refreshRuntime()
+})
 const capabilityHost=createCapabilityHost({
  enabled:runtimeEnabled,
+ preset:activePreset,
  index,
  doc:document,
  labelsContainer:labels,
  getStorage:getAppStorage,
- onSelectAgent:id=>inspect(id,true)
+ universalHost,
+ onSelectAgent:id=>inspect(id,true),
+ onAgentsSync:list=>syncEmergentAgentsToWorld(list)
 })
+universalHost.start()
 capabilityHost.start()
 const stationIndicators=new Map()
 function attachStationIndicator(g,station,deskItem){
@@ -535,6 +580,11 @@ function populateRoomProps(g,model,spec){
   ring(a,cream,0,1.39,0,.19,.056);plant(a,0,1.38,0,.71,gold)}
   equipment(g,3)
   break
+ case 'core':
+  windowArt(g,0,2.06,-1.66,2.05,1.02)
+  plant(g,-1.72,0,1.02,.76,cream)
+  plant(g,1.72,0,1.02,.72,white)
+  break
  default:
   workshopProps(g,model,spec)
   break
@@ -624,7 +674,8 @@ function unmountRoom(id){
  const view=roomViews.get(id)
  if(!view)return
  for(const [sid,ind] of [...stationIndicators.entries()]){
-  if(index.stations.get(sid)?.roomId===id||!ind.mesh.parent){
+  if(index.stations.get(sid)?.roomId===id||!index.stations.has(sid)||!ind.mesh.parent||ind.mesh.parent===view.g){
+   ind.mesh.removeFromParent()
    ind.material.dispose()
    stationIndicators.delete(sid)
   }
@@ -708,18 +759,24 @@ shadow(hub,0,.056,0,3.73,3.36)
 cy(hub,wood,0,.354,0,.45,.61,.61)
 cy(hub,light,0,.72,0,1.12,.14,1.11,48);cy(hub,0xffe7b4,0,.807,0,1.123,.052,1.124,48)
 plant(hub,0,.835,0,.52,cream)
-for(const agent of studio.agents){
- const seat=group(hub,0,0,0,agent.seat)
- stool(seat,0,1.531,agent.color,.4,.29)
- box(seat,white,0,.847,.833,.32,.03,.226,.01)
- box(seat,agent.color,0,.868,.907,.22,.014,.035,0)
-}
 const whiteboard=group(hub,index.board.x,0,index.board.z)
 for(let x of [-.89,.89])rod(whiteboard,wood,V(x,0,.12),V(x,2,-.06),.055)
 box(whiteboard,oak,0,1.428,0,2.133,1.196,.108,.077)
 panel(whiteboard,0,1.43,.058,2,1.09,art[0])
 plant(hub,1.51,.02,-1.68,.72,white);plant(hub,-1.51,.02,-1.68,.73,red)
 batch(hub)
+const hubSeatsLayer=group(hub)
+function rebuildHubSeats(){
+ disposeSubtree(hubSeatsLayer)
+ hubSeatsLayer.clear()
+ for(const agent of studio.agents){
+  const seat=group(hubSeatsLayer,0,0,0,agent.seat)
+  stool(seat,0,1.531,agent.color,.4,.29)
+  box(seat,white,0,.847,.833,.32,.03,.226,.01)
+  box(seat,agent.color,0,.868,.907,.22,.014,.035,0)
+ }
+}
+rebuildHubSeats()
 const hubView={g:hub,model:index.hub,spec:null,fabric:null,tag:null}
 roomViews.set(hubId,hubView)
 rooms.push(hubView)
@@ -754,16 +811,15 @@ function buildBot(agent,i){
   box(f,white,0,-.286,.038,.21,.042,.294,.018)
  }
  for(let k=-3;k<=3;k++)ball(head,eyeMat,k*.018,-.077+k*k*.003,.425,.014)
- for(let n of (id==='agent-yaya'?[-1,1]:[0])){
-  rod(head,dark,V(.139*n,.33,0),V(.248*n,.512,0),.018)
-  ball(head,id==='agent-whale'?gold:c,.248*n,.524,0,.064)
+ const accessory=agent.avatar?.accessory??'antenna'
+ if(accessory==='halo'){
+  ring(head,gold,0,.49,0,.27,.026)
+ }else if(accessory==='ears'){
+  for(let j of [-1,1]){let ear=ball(head,c,.266*j,.413,0,.103,.216,.093);ear.rotation.z=-j*.26}
+ }else if(accessory==='antenna'){
+  rod(head,dark,V(0,.33,0),V(0,.512,0),.018)
+  ball(head,c,0,.524,0,.064)
  }
- if(id==='agent-grape'||id==='agent-whale'){
-  ring(head,dark,0,.006,0,.476,.038).rotation.x=0
-  for(let j of [-1,1]){cy(head,black,j*.508,-.01,0,.203,.11).rotation.z=pi/2
-  cy(head,c,j*.566,-.01,0,.163,.038).rotation.z=pi/2}
- }
- if(id==='agent-spark'){for(let j of [-1,1]){let ear=ball(head,c,.266*j,.413,0,.103,.216,.093);ear.rotation.z=-j*.26}}
  box(torso,cream,0,.487,0,.541,.47,.423,.121)
  cy(torso,c,0,.698,0,.206,.058);box(torso,c,0,.491,.216,.25,.115,.052,.023)
  ball(torso,white,0,.496,.244,.034)
@@ -776,6 +832,92 @@ function buildBot(agent,i){
  bots.push(robot)
 }
 studio.agents.forEach(buildBot)
+function updateTeamButton(){
+ const btn=$('#team-btn')
+ if(!btn)return
+ const count=studio.agents.length
+ const text=window.innerWidth<760?count+' 人':count+' 位成员'
+ const icoEl=btn.querySelector('.ico')
+ btn.textContent=''
+ if(icoEl)btn.append(icoEl)
+ btn.append(document.createTextNode(text))
+ btn.setAttribute('aria-label',count+' 位成员')
+}
+function unmountBot(id){
+ const bv=botViews.get(id)
+ if(!bv)return
+ disposeSubtree(bv.g)
+ bv.g.removeFromParent()
+ botViews.delete(id)
+ const bi=bots.indexOf(bv)
+ if(bi>=0)bots.splice(bi,1)
+}
+let syncingEmergent=false
+function syncEmergentAgentsToWorld(emergentAgents){
+ if(syncingEmergent||!Array.isArray(emergentAgents)||typeof botViews==='undefined')return
+ syncingEmergent=true
+ try{
+  const desiredIds=new Set(emergentAgents.map(a=>a.id))
+  let changed=false
+  // Remove emergent agents that were retired
+  for(const existing of [...studio.agents]){
+   if(existing.origin!=='emergent')continue
+   if(desiredIds.has(existing.id))continue
+   const res=removeEmergentAgent(studio,existing.id)
+   if(!res.ok)continue
+   if(selected===existing.id)closePanel()
+   unmountBot(existing.id)
+   if(res.removedStationId&&stationIndicators.has(res.removedStationId)){
+    const ind=stationIndicators.get(res.removedStationId)
+    ind.mesh.removeFromParent()
+    ind.material.dispose()
+    stationIndicators.delete(res.removedStationId)
+   }
+   if(res.removedRoomId)unmountRoom(res.removedRoomId)
+   studio=res.world
+   index=indexWorld(studio)
+   if(focus===res.removedRoomId||(selectedObject&&!objectViews.has(selectedObject)))closePanel()
+   changed=true
+  }
+  // Add newly emerged active agents
+  for(const raw of emergentAgents){
+   if(index.agents.has(raw.id))continue
+   const res=addEmergentAgent(studio,{
+    id:raw.id,
+    name:raw.name,
+    role:raw.role,
+    desc:raw.desc,
+    color:raw.avatar?.color,
+    accessory:raw.avatar?.accessory,
+    workshop:raw.workshop??undefined,
+    createWorkshop:true
+   })
+   if(!res.ok)continue
+   studio=res.world
+   index=indexWorld(studio)
+   if(res.workshop)mountRoom(res.workshop)
+   changed=true
+  }
+  if(changed){
+   try{buildSession.syncWorld(studio)}catch{}
+   syncDirector()
+   for(const agent of studio.agents){
+    if(!botViews.has(agent.id))buildBot(agent,bots.length)
+   }
+   for(let i=0;i<studio.agents.length;i++){
+    const bv=botViews.get(studio.agents[i].id)
+    if(bv)bv.agent=studio.agents[i]
+   }
+   rebuildHubSeats()
+   rebuild()
+   applyLighting()
+   updateTeamButton()
+   refreshOpenInspector()
+  }
+ }finally{
+  syncingEmergent=false
+ }
+}
 function syncDirector(){
  try{
   if(validateWorldLayout(studio).valid)agentDirector.syncWorld(studio)
@@ -873,6 +1015,7 @@ rebuild()
 const icons={orbit:'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M2 12h20M12 2c-6 7-6 13 0 20 6-7 6-13 0-20',move:'M12 2v20M2 12h20M9 5l3-3 3 3M5 9l-3 3 3 3M9 19l3 3 3-3M19 9l3 3-3 3',sun:'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0M12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4',moon:'M20 15a9 9 0 0 1-11-11A9 9 0 1 0 20 15Z',team:'M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M1 20a7 6 0 0 1 14 0M16 4a4 4 0 0 1 0 8m2 3q4 0 4 5',minus:'M5 12h14',plus:'M5 12h14M12 5v14',focus:'M3 9V4h6m6 0h6v5M3 15v5h6m6 0h6v-5',help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.2',bell:'M4 17q2-3 2-8a6 6 0 0 1 12 0q0 5 2 8zM10 20q2 3 4 0M12 1v2M2 9l1-4M22 9l-1-4'}
 const icon=k=>'<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="'+icons[k]+'"/></svg>'
 $$('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.i)))
+updateTeamButton()
 const map=$('#map'),dialog=$('dialog')
 let tip=document.createElement('span');tip.id='tip';tip.hidden=true;labels.append(tip)
 let W,H,scale=1,zoom=1,targetZoom=1,angle=0,aGoal=0,elev=.56,eGoal=.56,centre=V(0,1.03,0),goal=centre.clone(),hover=null,focus=null,now=0,settled=true,drag=null,notice,modeTimer
@@ -887,6 +1030,7 @@ function layout(){
   if(!first)cancelDrag()
   readLayout();fit();if(edit){targetZoom*=.8;eGoal=.78}
  }
+ updateTeamButton()
  updateCamera(1)
 }
 function updateCamera(d){
@@ -968,7 +1112,7 @@ function placeTags(){
  }
 }
 function banner(text='',timeout=0){clearTimeout(notice);$('#banner').textContent=text;$('#banner').hidden=!text;if(timeout)notice=setTimeout(()=>banner(),timeout)}
-function closePanel(){capabilityHost.unmountInspector();$('#inspector').classList.remove('capability-open');dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
+function closePanel(){capabilityHost.unmountInspector();universalHost.unmountHubCenter();$('#inspector').classList.remove('capability-open');dialog.close();$('#inspector').hidden=true;selected=null;selectedObject=null;focus=null}
 function fit(reset=true){
  closePanel()
  if(reset){aGoal=Math.round(aGoal/tau)*tau;eGoal=mobile()?.81:.56}
@@ -1052,7 +1196,7 @@ function updateDragCollisionBanner(blocked){
  }
 }
 function defaultSnapshot(mode){
- const next=createWorld()
+ const next=createBaseWorld()
  applyLayout(indexWorld(next),mode==='portrait')
  return captureLayout(next)
 }
@@ -1092,7 +1236,7 @@ function applySnapshotToScene(snapshot,extraCoords=null){
  }
  let resolved=relocateUnplacedCustomRooms(candidate,placedIds)
  if(!resolved){
-  const fallbackIds=new Set([hubId,...['room-research','room-design','room-dev','room-lab'].filter(id=>candIndex.rooms.has(id))])
+  const fallbackIds=new Set([hubId,...['room-core','room-research','room-design','room-dev','room-lab'].filter(id=>candIndex.rooms.has(id))])
   resolved=relocateUnplacedCustomRooms(candidate,fallbackIds)
  }
  if(!resolved||!validateWorldLayout(resolved).valid)return false
@@ -1431,14 +1575,16 @@ function renderRoomInspector(id){
  if(!model)return null
  let html
  if(id===hubId){
-  html='<h2>'+htmlText(roomName(model))+'</h2><p>六人共享的圆桌。开会时，成员会从四座岛沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(agentDirector.isMeeting()?'返回工位':'召集开会')+'</button>'
+  const memberCount=studio.agents.length
+  const islandCount=Math.max(1,studio.rooms.length-1)
+  html='<h2>'+htmlText(roomName(model))+'</h2><p>'+memberCount+' 位成员共享的圆桌。开会时，成员会从 '+islandCount+' 座工坊沿木桥来到自己的座位。</p><button data-action="gather" class="cta">'+(agentDirector.isMeeting()?'返回工位':'召集开会')+'</button>'
  }else{
   const list=buttonList(id)
   const objList=objectButtonList(id)
   const empty=model.theme==='workshop'
    ?'<p>自定义工坊 · 暂无常驻成员</p>'
    :'<p>当前房间暂无常驻成员</p>'
-  const removeRoomBtn=!BUILT_IN_ROOM_IDS.has(id)?'<button class="cta danger" data-action="remove-room:'+htmlText(id)+'">移除工坊</button>':''
+  const removeRoomBtn=!isProtectedRoomId(id,studio)&&!isEmergentRoomModel(model)?'<button class="cta danger" data-action="remove-room:'+htmlText(id)+'">移除工坊</button>':''
   const actionRow='<div class="inspector-actions"><button class="cta" data-action="visit-room:'+htmlText(id)+'">派成员来查看</button>'+removeRoomBtn+'</div>'
   html='<h2>'+htmlText(roomName(model))+'</h2>'+(list||empty)+objList+actionRow
  }
@@ -1523,7 +1669,7 @@ const buildBindingSelect=$('#build-binding-select')
 const buildAssetList=$('#build-asset-list')
 const buildMessage=$('#build-message')
 if(buildRoomSelect)buildRoomSelect.addEventListener('change',()=>{lastBuildRoomId=buildRoomSelect.value})
-const DIALOG_SECTION_IDS=['popup','inbox','build-panel','object-notes','object-experiment']
+const DIALOG_SECTION_IDS=['popup','hub-center','inbox','build-panel','object-notes','object-experiment']
 function showDialogSection(activeId){
  for(const id of DIALOG_SECTION_IDS){
   const el=$('#'+id)
@@ -1534,7 +1680,7 @@ function refreshBuildPanel(){
  const movable=studio.rooms.filter(r=>r.id!==hubId)
  buildRoomSelect.innerHTML=movable.map(r=>'<option value="'+htmlText(r.id)+'">'+htmlText(roomName(r))+'</option>').join('')
  const preferred=movable.find(r=>r.id===lastBuildRoomId)
-  ??[...movable].reverse().find(r=>!BUILT_IN_ROOM_IDS.has(r.id))
+  ??[...movable].reverse().find(r=>!isProtectedRoomId(r.id,studio))
   ??movable[0]
  if(preferred){buildRoomSelect.value=preferred.id;lastBuildRoomId=preferred.id}
  if(buildBindingSelect)buildBindingSelect.value='default'
@@ -1545,11 +1691,15 @@ function refreshBuildPanel(){
 }
 function popup(kind){
  closePanel()
- const isInbox=kind==='inbox',isBuild=kind==='build'
- showDialogSection(isInbox?'inbox':isBuild?'build-panel':'popup')
+ const isInbox=kind==='inbox',isBuild=kind==='build',isHub=kind==='hub-center'
+ showDialogSection(isInbox?'inbox':isBuild?'build-panel':isHub?'hub-center':'popup')
  if(isInbox)refreshInbox()
  else if(isBuild)refreshBuildPanel()
- else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。点左上角 Self.os 回到全景。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让六位成员走到圆桌。再次点击便会回到工位。</p><small>'+(capabilityHost.enabled?'本机运行时基于通用能力协议挂载任务执行器与本地记忆能力（仅监听 127.0.0.1，数据存 .local/），可在任意成员详情中动态调整能力绑定。不扫描本地磁盘、不联网上传、不调用外部模型。':'本版演示三维空间与动作。任务是示例，未接入实际后台。')+'</small>'
+ else if(isHub){
+  if(!runtimeEnabled)return
+  universalHost.mountHubCenter($('#hub-center'),'memory')
+ }
+ else $('#popup').innerHTML=kind==='team'?'<h2>工作室成员（'+studio.agents.length+'）</h2>'+buttonList():'<h2>操作指南</h2><p>拖动旋转镜头，滚轮或双指缩放。按住 Shift 拖动、右键拖动或双指移动可以平移。</p><p>点房间、机器人或成员名单查看细节。默认启动单核心极简画布，访问 <code>?preset=classic</code> 可切换经典 4 房 6 人预设。</p><p>在「布置空间」中，拖动工位岛自由布置并自动避让碰撞，也可以新建工坊、放置物件并随时撤销或重做。</p><p>「召集开会」会让当前 '+studio.agents.length+' 位成员走到圆桌。再次点击便会回到工位。</p><small>'+(capabilityHost.enabled?'本机运行时基于通用能力与自描述 Skill 协议（仅监听 127.0.0.1，数据存 .local/）。支持在成员详情中按权限子集派生涌现成员与工坊；点击顶部「中枢」可统一管理共享记忆、授权、本机引擎（默认关闭、按本机自然日限额）与世界动态。':'本版演示三维空间与动作。任务是示例，未接入实际后台。')+'</small>'
  dialog.showModal()
  if(isInbox)$('#idea-form').elements.idea.focus()
 }
@@ -1727,10 +1877,12 @@ document.addEventListener('click',e=>{
   break
  }
  case 'gather':gather();break
+ case 'hub-center':if(runtimeEnabled)popup('hub-center');break
  case 'inbox':case 'team':case 'help':popup(cmd);break
  case 'close':closePanel();break
  }
 })
+dialog.addEventListener('close',()=>{universalHost.unmountHubCenter()})
 dialog.onclick=e=>{if(e.target===dialog)dialog.close()}
 window.addEventListener('keydown',e=>{if(e.key==='Escape'&&!dialog.open){if(!$('#inspector').hidden)closePanel();else if(edit)setMode(false);else fit()}})
 const ray=new T.Raycaster(),ground=new T.Plane(V(0,1,0),0),pointers=new Map()
@@ -1865,7 +2017,7 @@ function release(e){
   if(changed){
    if(e.type==='pointerup'&&state?.canSave){
     persist()
-    if(!previewMode&&customCanSave&&!BUILT_IN_ROOM_IDS.has(movedId)){
+    if(!previewMode&&customCanSave&&!isProtectedRoomId(movedId,studio)&&!isEmergentRoomModel(index.rooms.get(movedId))){
      try{
       const cRes=customWorldStore.save(studio)
       if(!cRes.ok){

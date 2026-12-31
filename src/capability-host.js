@@ -1,5 +1,6 @@
 import {
   CAPABILITY_CATALOG,
+  EXTENDED_CAPABILITY_CATALOG,
   SEED_CAPABILITIES,
   parseTaskCapability
 } from './capability-registry.js'
@@ -17,7 +18,7 @@ const COLOR_AMBER = 0xd99a1e
 const COLOR_GREEN = 0x32a87b
 const COLOR_GRAY = 0x9a958d
 
-const CATALOG_MAP = new Map(CAPABILITY_CATALOG.map(item => [item.id, item]))
+const CATALOG_MAP = new Map(EXTENDED_CAPABILITY_CATALOG.map(item => [item.id, item]))
 
 function el(doc, tag, className, text) {
   const node = doc.createElement(tag)
@@ -62,12 +63,15 @@ function taskKey(agentId, executorId) {
 
 export function createCapabilityHost({
   enabled = false,
+  preset = 'classic',
   index = null,
   doc = typeof document !== 'undefined' ? document : null,
   labelsContainer = null,
   getStorage = () => (typeof window !== 'undefined' ? window.localStorage : null),
   onSelectAgent = () => {},
   onChange = () => {},
+  onAgentsSync = null,
+  universalHost = null,
   fetch: fetchImpl = typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null,
   setTimeout: setTimeoutImpl = globalThis.setTimeout?.bind(globalThis),
   clearTimeout: clearTimeoutImpl = globalThis.clearTimeout?.bind(globalThis),
@@ -86,6 +90,7 @@ export function createCapabilityHost({
   let runtimeError = null
   let actionError = null
   let busyWriting = false
+  let activeCatalog = CAPABILITY_CATALOG.map(item => ({ ...item }))
 
   const agentsById = new Map()
   const executorLabels = new Map(
@@ -500,6 +505,19 @@ export function createCapabilityHost({
   }
 
   function applyRuntimeSnapshot(data) {
+    if (Array.isArray(data.capabilities) && data.capabilities.length > 0) {
+      const nextIds = data.capabilities.map(c => c.id).join(',')
+      const prevIds = activeCatalog.map(c => c.id).join(',')
+      if (nextIds !== prevIds) {
+        activeCatalog = data.capabilities.map(c => ({ ...c }))
+        for (const c of activeCatalog) {
+          if (c?.id) CATALOG_MAP.set(c.id, c)
+        }
+        clearAllSlots()
+        universalHost?.unmountEmergenceControls?.()
+        inspectorNodes = null
+      }
+    }
     if (Array.isArray(data.executors)) {
       for (const ex of data.executors) {
         if (ex?.id && ex?.label) executorLabels.set(ex.id, ex.label)
@@ -516,6 +534,12 @@ export function createCapabilityHost({
         stationId: raw.stationId ?? worldAgent?.stationId ?? '',
         capabilities: Array.isArray(raw.capabilities) ? [...raw.capabilities] : []
       })
+    }
+    if (typeof onAgentsSync === 'function') {
+      const activeEmergent = [...agentsById.values()].filter(
+        a => a.origin === 'emergent' && a.status === 'active'
+      )
+      onAgentsSync(activeEmergent)
     }
     syncCapabilityViews()
     renderInspector()
@@ -648,7 +672,7 @@ export function createCapabilityHost({
 
     const list = el(doc, 'div', 'capability-toggle-list')
     const toggles = new Map()
-    for (const cap of CAPABILITY_CATALOG) {
+    for (const cap of activeCatalog) {
       const label = el(doc, 'label', 'capability-toggle')
       const input = el(doc, 'input')
       input.type = 'checkbox'
@@ -660,7 +684,7 @@ export function createCapabilityHost({
         const current = new Set(agent.capabilities)
         if (input.checked) current.add(cap.id)
         else current.delete(cap.id)
-        const ordered = CAPABILITY_CATALOG
+        const ordered = activeCatalog
           .map(item => item.id)
           .filter(id => current.has(id))
         const ok = await setAgentCapabilities(targetId, ordered)
@@ -684,7 +708,10 @@ export function createCapabilityHost({
     const slotsWrap = el(doc, 'div', 'capability-slots')
     slotsWrap.dataset.capabilitySlots = 'true'
 
-    root.append(bindingsBox, slotsWrap)
+    const emergenceWrap = el(doc, 'div', 'capability-emergence')
+    emergenceWrap.dataset.capabilityEmergence = 'true'
+
+    root.append(bindingsBox, slotsWrap, emergenceWrap)
     inspectorNodes = {
       root,
       bindingsBox,
@@ -692,6 +719,7 @@ export function createCapabilityHost({
       errorBox,
       toggles,
       slotsWrap,
+      emergenceWrap,
       slotMap: new Map()
     }
     return inspectorNodes
@@ -700,7 +728,9 @@ export function createCapabilityHost({
   function unmountSlot(capId) {
     if (capId === 'memory.intake') memoryView?.unmountMode('intake')
     else if (capId === 'memory.curate') memoryView?.unmountMode('curate')
-    else {
+    else if (capId.startsWith('skill.') && universalHost) {
+      universalHost.unmountSkillSlot?.(inspectorAgentId, capId)
+    } else {
       const parsed = parseTaskCapability(capId)
       if (parsed && inspectorAgentId) {
         taskViews.get(taskKey(inspectorAgentId, parsed.executorId))?.unmount()
@@ -774,12 +804,17 @@ export function createCapabilityHost({
         ensureMemoryView().mountMode(entry.slot, 'intake')
       } else if (capId === 'memory.curate') {
         ensureMemoryView().mountMode(entry.slot, 'curate')
+      } else if (capId.startsWith('skill.') && universalHost) {
+        universalHost.mountSkillSlot?.(entry.slot, inspectorAgentId, capId)
       } else {
         const parsed = parseTaskCapability(capId)
         if (parsed) {
           ensureTaskView(inspectorAgentId, parsed.executorId).mount(entry.slot)
         }
       }
+    }
+    if (universalHost && nodes.emergenceWrap) {
+      universalHost.mountEmergenceControls?.(nodes.emergenceWrap, agent)
     }
   }
 
@@ -797,6 +832,7 @@ export function createCapabilityHost({
 
   function unmountInspector() {
     clearAllSlots()
+    universalHost?.unmountEmergenceControls?.()
     inspectorContainer = null
     inspectorAgentId = null
   }
@@ -821,9 +857,11 @@ export function createCapabilityHost({
 
   return {
     enabled: Boolean(enabled),
+    preset,
     start,
     refreshRuntime,
     setAgentCapabilities,
+    getMemoryView: () => (enabled ? ensureMemoryView() : null),
     getBadgeEntries,
     updateBadgePosition,
     getStationVisual,

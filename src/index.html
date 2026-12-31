@@ -8,7 +8,7 @@
 <button class="brand" data-action="reset"><svg viewBox="0 0 40 40"><path d="M20 0v40M0 20h40M10 2.7l20 34.6M2.7 10l34.6 20M2.7 30l34.6-20M10 37.3L30 2.7" stroke="currentColor" stroke-width="5.5"/></svg>Self.os</button>
 <span class="sep"></span><b>CleverOnion 的工作室</b>
 <nav class="bar"><button data-action="look" data-i="orbit" class="sel">自由漫游</button><button data-action="edit" data-i="move">布置空间</button></nav>
-<div class="tools"><button data-action="day" id="day" data-i="sun" aria-label="切换到夜晚" title="昼夜切换"></button><button data-action="inbox" aria-haspopup="dialog">想法</button><button data-action="team" data-i="team">6 位成员</button></div>
+<div class="tools"><button data-action="day" id="day" data-i="sun" aria-label="切换到夜晚" title="昼夜切换"></button><button data-action="hub-center" id="hub-center-btn" aria-haspopup="dialog" hidden>中枢</button><button data-action="inbox" aria-haspopup="dialog">想法</button><button data-action="team" id="team-btn" data-i="team">1 位成员</button></div>
 </header>
 <div id="banner" hidden></div>
 <footer>
@@ -30,6 +30,7 @@
 <dialog>
 <button aria-label="关闭" class="close" data-action="close">×</button>
 <div id="popup"></div>
+<section id="hub-center" hidden></section>
 <section id="inbox" hidden>
   <h2>想法收件箱</h2>
   <form id="idea-form" method="dialog">
