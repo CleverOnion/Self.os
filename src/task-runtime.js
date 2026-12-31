@@ -16,11 +16,31 @@ const transitions = {
   failed: { start: 'running' }
 }
 
+export const DEFAULT_MAZE_EXECUTOR = Object.freeze({
+  id: 'maze-batch',
+  label: '迷宫批量实验',
+  total: grid.length,
+  batchSize: 5,
+  accumulate,
+  summarize,
+  validateAggregate(aggregate, completed) {
+    return completed === 0
+      ? aggregate === null
+      : aggregate &&
+        Array.isArray(aggregate.buckets) &&
+        aggregate.buckets.length === 21 &&
+        aggregate.strategies &&
+        Object.values(aggregate.strategies).reduce((a, b) => a + b, 0) === completed &&
+        aggregate.buckets.every((b, i) => b.count === Math.ceil((completed - i) / 21))
+  },
+  failureMessage: '迷宫计算失败。'
+})
+
 function checksum(state) {
   return createHash('sha256').update(JSON.stringify(state)).digest('hex')
 }
 
-function restore(file) {
+function restore(file, executor) {
   let raw
   try {
     raw = readFileSync(file, 'utf8')
@@ -35,24 +55,28 @@ function restore(file) {
       typeof runId !== 'string' || !runId ||
       !Number.isSafeInteger(revision) || !Number.isSafeInteger(controlVersion) ||
       controlVersion < 1 || revision < controlVersion ||
-      !Number.isInteger(completed) || completed < 0 || completed > grid.length ||
-      (status === 'completed') !== (completed === grid.length) ||
-      (completed === 0 ? aggregate !== null :
-        aggregate.buckets.length !== 21 ||
-        Object.values(aggregate.strategies).reduce((a, b) => a + b, 0) !== completed ||
-        aggregate.buckets.some((b, i) => b.count !== Math.ceil((completed - i) / 21)))) {
+      !Number.isInteger(completed) || completed < 0 || completed > executor.total ||
+      (status === 'completed') !== (completed === executor.total) ||
+      !executor.validateAggregate(aggregate, completed)) {
     throw Error('Invalid checkpoint')
   }
   return state
 }
 
-export function createRuntime({ file, simulate, batchSize = 5 }) {
+export function createRuntime({
+  file,
+  agentId = 'agent-spark',
+  executor = DEFAULT_MAZE_EXECUTOR,
+  simulate,
+  batchSize = executor.batchSize ?? 5,
+  includeExecutorId = false
+}) {
   let state
   let pending
   let closed = false
   let storageError = null
   try {
-    state = restore(file)
+    state = restore(file, executor)
   } catch {
     state = initial
     storageError = '检查点读取或校验失败，已停止并保护原文件。'
@@ -65,8 +89,10 @@ export function createRuntime({ file, simulate, batchSize = 5 }) {
       fields.status = 'failed'
       fields.error = storageError
     }
-    const result = fields.status === 'completed' ? structuredClone(summarize(aggregate)) : null
-    return { agentId: 'agent-spark', ...fields, storageBlocked: storageError !== null, total: grid.length, result }
+    const result = fields.status === 'completed' ? structuredClone(executor.summarize(aggregate)) : null
+    const base = { agentId, ...fields, storageBlocked: storageError !== null, total: executor.total, result }
+    if (includeExecutorId) base.executorId = executor.id
+    return base
   }
 
   function schedule() {
@@ -90,13 +116,13 @@ export function createRuntime({ file, simulate, batchSize = 5 }) {
   function runBatch() {
     let aggregate
     try {
-      aggregate = accumulate(state.aggregate, state.completed, batchSize, simulate)
+      aggregate = executor.accumulate(state.aggregate, state.completed, batchSize, simulate)
     } catch {
-      commit({ status: 'failed', error: '迷宫计算失败。' })
+      commit({ status: 'failed', error: executor.failureMessage })
       return
     }
-    const completed = Math.min(state.completed + batchSize, grid.length)
-    commit({ aggregate, completed, status: completed === grid.length ? 'completed' : 'running' })
+    const completed = Math.min(state.completed + batchSize, executor.total)
+    commit({ aggregate, completed, status: completed === executor.total ? 'completed' : 'running' })
   }
 
   function control({ action, runId, controlVersion }) {

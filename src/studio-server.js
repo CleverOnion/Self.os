@@ -3,11 +3,14 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { once } from 'node:events'
-import { createRuntime } from './task-runtime.js'
+import { createRuntimeRegistry } from './runtime-registry.js'
+import { createExecutorRegistry, createTaskEngine } from './task-engine.js'
 import { createMemoryStore } from './memory-store.js'
 
 const host = '127.0.0.1'
 const SPARK_MAX_BYTES = 1024
+const TASK_MAX_BYTES = 1024
+const RUNTIME_MAX_BYTES = 8192
 const MEMORY_MAX_BYTES = 131072
 const root = fileURLToPath(new URL('../', import.meta.url))
 const assets = {
@@ -100,7 +103,45 @@ function dispatchMemoryAction(memory, body) {
   return { ok: false, status: 400, error: '未知操作类型。' }
 }
 
-async function handle(req, res, runtime, memory, dist) {
+function validTaskCommand(body) {
+  return body && typeof body === 'object' && !Array.isArray(body) &&
+    Object.keys(body).length === 5 &&
+    ['start', 'pause', 'resume', 'cancel'].includes(body.action) &&
+    typeof body.agentId === 'string' && body.agentId.length > 0 &&
+    typeof body.executorId === 'string' && body.executorId.length > 0 &&
+    (body.runId === null || (typeof body.runId === 'string' &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(body.runId))) &&
+    Number.isSafeInteger(body.controlVersion) && body.controlVersion >= 0
+}
+
+function dispatchRuntimeAction(runtimeRegistry, body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.action !== 'string') {
+    return { ok: false, status: 400, error: '无效操作参数。' }
+  }
+  const { action, ...payload } = body
+  if (action === 'set_agent_capabilities') {
+    const res = runtimeRegistry.setAgentCapabilities(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, agentId: res.agent.id, body: res }
+  }
+  if (action === 'register_agent') {
+    const res = runtimeRegistry.registerAgent(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, agentId: res.agent.id, body: res }
+  }
+  if (action === 'retire_agent') {
+    const res = runtimeRegistry.retireAgent(payload)
+    if (!res.ok) return res
+    return { ok: true, status: 200, agentId: res.agent.id, body: res }
+  }
+  return { ok: false, status: 400, error: '未知操作类型。' }
+}
+
+function formatRuntimeSnapshot(runtimeRegistry, executors, snap = runtimeRegistry.snapshot()) {
+  return { ...snap, executors: executors.list() }
+}
+
+async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory }, dist) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   const reject = (status, error) => json(res, status, { error })
@@ -108,7 +149,79 @@ async function handle(req, res, runtime, memory, dist) {
   if (req.headers.host !== authority || req.headersDistinct.host?.length !== 1) {
     return reject(403, '主机不匹配。')
   }
-  const [path] = req.url.split('?')
+  const url = new URL(req.url, 'http://' + authority)
+  const path = url.pathname
+
+  if (path === '/api/runtime') {
+    if (req.method === 'GET') {
+      return json(res, 200, formatRuntimeSnapshot(runtimeRegistry, executors))
+    }
+    if (req.method !== 'POST') return reject(405, '不支持此方法。')
+    const parsed = await readJsonBody(req, authority, RUNTIME_MAX_BYTES, reject)
+    if (!parsed) return
+    const result = dispatchRuntimeAction(runtimeRegistry, parsed.body)
+    if (!result.ok) {
+      return result.status === 500
+        ? json(res, 500, {
+          error: result.error,
+          snapshot: formatRuntimeSnapshot(runtimeRegistry, executors, result.snapshot)
+        })
+        : reject(result.status, result.error)
+    }
+    const { body } = result
+    if (body.removedTaskExecutors?.length) {
+      for (const execId of body.removedTaskExecutors) {
+        taskEngine.suspendTask(result.agentId, execId)
+      }
+    }
+    if (body.addedTaskExecutors?.length) {
+      for (const execId of body.addedTaskExecutors) {
+        taskEngine.getSnapshot(result.agentId, execId)
+      }
+    }
+    return json(res, 200, {
+      ...body,
+      snapshot: formatRuntimeSnapshot(runtimeRegistry, executors, body.snapshot)
+    })
+  }
+
+  if (path === '/api/tasks') {
+    if (req.method === 'GET') {
+      const keys = [...url.searchParams.keys()]
+      if (keys.length === 0) {
+        return json(res, 200, { version: 1, tasks: taskEngine.listSnapshots() })
+      }
+      if (keys.length !== 2 || !url.searchParams.has('agentId') || !url.searchParams.has('executorId')) {
+        return reject(400, '查询参数必须成对提供 agentId 与 executorId。')
+      }
+      const agentId = url.searchParams.get('agentId')
+      const executorId = url.searchParams.get('executorId')
+      if (!agentId || !executorId) {
+        return reject(400, '查询参数 agentId 与 executorId 不能为空。')
+      }
+      if (!runtimeRegistry.hasCapability(agentId, 'task.runner:' + executorId)) {
+        return reject(403, '该成员尚未获得此任务执行能力。')
+      }
+      if (!executors.has(executorId)) {
+        return reject(404, '未知任务执行器。')
+      }
+      return json(res, 200, taskEngine.getSnapshot(agentId, executorId))
+    }
+    if (req.method !== 'POST') return reject(405, '不支持此方法。')
+    const parsed = await readJsonBody(req, authority, TASK_MAX_BYTES, reject)
+    if (!parsed) return
+    if (!validTaskCommand(parsed.body)) return reject(400, '无效操作参数。')
+    const { agentId, executorId } = parsed.body
+    if (!runtimeRegistry.hasCapability(agentId, 'task.runner:' + executorId)) {
+      return reject(403, '该成员尚未获得此任务执行能力。')
+    }
+    if (!executors.has(executorId)) {
+      return reject(404, '未知任务执行器。')
+    }
+    const snapshot = taskEngine.control(parsed.body)
+    if (!snapshot) return reject(409, '当前状态不允许此操作，请刷新任务状态。')
+    return json(res, snapshot.status === 'failed' ? 500 : 200, snapshot)
+  }
 
   if (path === '/api/memory') {
     if (req.method === 'GET') return json(res, 200, memory.snapshot())
@@ -136,12 +249,22 @@ async function handle(req, res, runtime, memory, dist) {
     return res.end(content)
   }
 
-  if (req.method === 'GET') return json(res, 200, runtime.snapshot())
+  if (!runtimeRegistry.hasCapability('agent-spark', 'task.runner:maze-batch')) {
+    return reject(403, '该成员尚未获得此任务执行能力。')
+  }
+  if (req.method === 'GET') {
+    return json(res, 200, taskEngine.getSnapshot('agent-spark', 'maze-batch', { includeExecutorId: false }))
+  }
   if (req.method !== 'POST') return reject(405, '不支持此方法。')
   const parsed = await readJsonBody(req, authority, SPARK_MAX_BYTES, reject)
   if (!parsed) return
   if (!validCommand(parsed.body)) return reject(400, '无效操作参数。')
-  const snapshot = runtime.control(parsed.body)
+  const snapshot = taskEngine.control({
+    ...parsed.body,
+    agentId: 'agent-spark',
+    executorId: 'maze-batch',
+    includeExecutorId: false
+  })
   if (!snapshot) return reject(409, '当前状态不允许此操作，请刷新任务状态。')
   return json(res, snapshot.status === 'failed' ? 500 : 200, snapshot)
 }
@@ -149,10 +272,9 @@ async function handle(req, res, runtime, memory, dist) {
 export async function startStudio({
   port = 5174, directory = join(root, '.local'), dist = join(root, 'dist')
 } = {}) {
-  let runtime
-  let memory
+  let ctx
   const server = createServer((req, res) => {
-    handle(req, res, runtime, memory, dist).catch(() => {
+    handle(req, res, ctx, dist).catch(() => {
       if (!res.headersSent) json(res, 500, { error: '本地服务错误。' })
       else res.destroy()
     })
@@ -160,12 +282,16 @@ export async function startStudio({
   server.listen({ host, port, exclusive: true })
   await once(server, 'listening')
   const boundPort = server.address().port
-  runtime = createRuntime({ file: join(directory, 'spark-' + boundPort + '.json') })
-  memory = createMemoryStore({ file: join(directory, 'memory-' + boundPort + '.json') })
+  const runtimeRegistry = createRuntimeRegistry({ file: join(directory, 'runtime-' + boundPort + '.json') })
+  const executors = createExecutorRegistry()
+  const taskEngine = createTaskEngine({ directory, port: boundPort, registry: runtimeRegistry, executors })
+  taskEngine.restoreAll()
+  const memory = createMemoryStore({ file: join(directory, 'memory-' + boundPort + '.json') })
+  ctx = { runtimeRegistry, executors, taskEngine, memory }
   return {
     address: () => server.address(),
     close() {
-      runtime.close()
+      taskEngine.close()
       return new Promise(resolve => server.close(resolve))
     }
   }

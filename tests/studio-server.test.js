@@ -275,3 +275,144 @@ test('corrupted memory archive isolates storageBlocked without affecting /api/sp
   }, {}, '/api/memory', 'POST')).status, 409)
   assert.ok(file.endsWith('.json'))
 })
+
+test('runtime and tasks APIs enforce allowlists, size limits, parent subset checks, and capability gating', async t => {
+  const { send } = await fixture(t)
+
+  const rtGet = await send(undefined, {}, '/api/runtime', 'GET')
+  assert.equal(rtGet.status, 200)
+  assert.equal(rtGet.headers['cache-control'], 'no-store')
+  assert.equal(rtGet.headers['x-content-type-options'], 'nosniff')
+  const rtInitial = JSON.parse(rtGet.text)
+  assert.equal(rtInitial.version, 1)
+  assert.equal(rtInitial.storageBlocked, false)
+  assert.equal(rtInitial.agents.length, 6)
+  assert.equal(rtInitial.executors[0].id, 'maze-batch')
+
+  assert.equal((await send(' '.repeat(8193), {}, '/api/runtime', 'POST')).status, 413)
+  assert.equal((await send({ action: 'unknown' }, {}, '/api/runtime', 'POST')).status, 400)
+  assert.equal((await send(undefined, {}, '/api/runtime', 'DELETE')).status, 405)
+
+  // /api/tasks list & query validation
+  const tasksList = await send(undefined, {}, '/api/tasks', 'GET')
+  assert.equal(tasksList.status, 200)
+  assert.equal(JSON.parse(tasksList.text).tasks.length, 1)
+  assert.equal(JSON.parse(tasksList.text).tasks[0].agentId, 'agent-spark')
+  assert.equal(JSON.parse(tasksList.text).tasks[0].executorId, 'maze-batch')
+
+  assert.equal((await send(undefined, {}, '/api/tasks?agentId=agent-spark', 'GET')).status, 400)
+  assert.equal((await send(undefined, {}, '/api/tasks?executorId=maze-batch', 'GET')).status, 400)
+  assert.equal((await send(undefined, {}, '/api/tasks?agentId=agent-spark&executorId=maze-batch&x=1', 'GET')).status, 400)
+  assert.equal((await send(undefined, {}, '/api/tasks?agentId=agent-whale&executorId=maze-batch', 'GET')).status, 403)
+  assert.equal((await send(' '.repeat(1025), {}, '/api/tasks', 'POST')).status, 413)
+  assert.equal((await send({
+    action: 'start', agentId: 'agent-whale', executorId: 'maze-batch', runId: null, controlVersion: 0
+  }, {}, '/api/tasks', 'POST')).status, 403)
+
+  // Grant maze-batch to agent-whale, register child, enforce parent subset on set_agent_capabilities
+  assert.equal((await send({
+    action: 'set_agent_capabilities',
+    agentId: 'agent-whale',
+    capabilities: ['task.runner:maze-batch']
+  }, {}, '/api/runtime', 'POST')).status, 200)
+
+  assert.equal((await send({
+    action: 'register_agent',
+    id: 'whale-helper',
+    name: '蓝鲸助手',
+    role: '实验助手',
+    capabilities: ['memory.curate'],
+    parentAgentId: 'agent-whale'
+  }, {}, '/api/runtime', 'POST')).status, 403)
+
+  const regChild = await send({
+    action: 'register_agent',
+    id: 'whale-helper',
+    name: '蓝鲸助手',
+    role: '实验助手',
+    capabilities: ['task.runner:maze-batch'],
+    parentAgentId: 'agent-whale'
+  }, {}, '/api/runtime', 'POST')
+  assert.equal(regChild.status, 200)
+
+  assert.equal((await send({
+    action: 'set_agent_capabilities',
+    agentId: 'whale-helper',
+    capabilities: ['memory.intake']
+  }, {}, '/api/runtime', 'POST')).status, 403)
+
+  // Start task on agent-whale, then revoke capability -> auto-pauses & suspends, then /api/tasks returns 403
+  const started = await send({
+    action: 'start', agentId: 'agent-whale', executorId: 'maze-batch', runId: null, controlVersion: 0
+  }, {}, '/api/tasks', 'POST')
+  assert.equal(started.status, 200)
+  assert.equal(JSON.parse(started.text).status, 'running')
+  assert.equal((await send({
+    action: 'start', agentId: 'agent-whale', executorId: 'maze-batch', runId: null, controlVersion: 0
+  }, {}, '/api/tasks', 'POST')).status, 409)
+
+  const revoked = await send({
+    action: 'set_agent_capabilities',
+    agentId: 'agent-whale',
+    capabilities: []
+  }, {}, '/api/runtime', 'POST')
+  assert.equal(revoked.status, 200)
+  assert.deepEqual(JSON.parse(revoked.text).removedTaskExecutors, ['maze-batch'])
+  assert.equal((await send(undefined, {}, '/api/tasks?agentId=agent-whale&executorId=maze-batch', 'GET')).status, 403)
+
+  // Revoking agent-spark capability also gates /api/spark with 403
+  assert.equal((await send({
+    action: 'set_agent_capabilities',
+    agentId: 'agent-spark',
+    capabilities: []
+  }, {}, '/api/runtime', 'POST')).status, 200)
+  assert.equal((await send(undefined, {}, '/api/spark', 'GET')).status, 403)
+  assert.equal((await send(start, {}, '/api/spark', 'POST')).status, 403)
+})
+
+test('corrupted runtime archive falls back to seeds without blocking /api/spark or /api/memory', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'studio-rt-bad-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
+    writeFileSync(join(dir, name), '<head></head>')
+  }
+  const probe = await startStudio({ port: 0, directory: dir, dist: dir })
+  const fixedPort = probe.address().port
+  await probe.close()
+  writeFileSync(join(dir, 'runtime-' + fixedPort + '.json'), '{bad-runtime')
+
+  const server = await startStudio({ port: fixedPort, directory: dir, dist: dir })
+  t.after(() => server.close())
+  const reqJson = (path, method = 'GET', body) => new Promise((resolve, reject) => {
+    const origin = 'http://127.0.0.1:' + fixedPort
+    const req = request({
+      host: '127.0.0.1', port: fixedPort, path, method,
+      headers: { origin, 'content-type': 'application/json' }
+    }, res => {
+      let text = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { text += c })
+      res.on('end', () => resolve({ status: res.statusCode, text }))
+    })
+    req.on('error', reject)
+    req.end(body ? JSON.stringify(body) : undefined)
+  })
+
+  const rtGet = await reqJson('/api/runtime')
+  assert.equal(rtGet.status, 200)
+  const rtBody = JSON.parse(rtGet.text)
+  assert.equal(rtBody.storageBlocked, true)
+  assert.equal(rtBody.agents.length, 6)
+  assert.ok(!rtGet.text.includes(dir))
+  assert.equal((await reqJson('/api/runtime', 'POST', {
+    action: 'set_agent_capabilities', agentId: 'agent-whale', capabilities: []
+  })).status, 409)
+
+  // /api/spark and /api/memory remain fully operational
+  const sparkGet = await reqJson('/api/spark')
+  assert.equal(sparkGet.status, 200)
+  assert.equal(JSON.parse(sparkGet.text).storageBlocked, false)
+  const memGet = await reqJson('/api/memory')
+  assert.equal(memGet.status, 200)
+  assert.equal(JSON.parse(memGet.text).storageBlocked, false)
+})
