@@ -1,23 +1,27 @@
 # Self.os
 
-Self.os 把个人学习、想法和作品放在同一张 3D 画布上。长期目标是让 Agent 在授权范围内发现需求、自主立项、交付可以使用的作品，并依据真实反馈持续改进。
+**Self.os 是一个只属于主人的、极致的私有自我进化母体（`C -> A / B`）。** 它以不可变微内核守卫权限、预算、记忆与防自毁回滚，以自我演进为根发动机驱动能力进化、Agent 组织自然涌现与自由 3D 空间造物，最终生长为活体数字生态与个人 AI 操作系统。
 
-当前能体验 3D 工作室，通过顶部「想法」记录灵感、归档和恢复。记录只保存在当前浏览器来源。持续运行的 Agent、动态扩建与公开展示仍在设计中。
+当前已交付 **U0 单核心通用底座**（`npm run studio` 启动本机运行时 `http://127.0.0.1:5174`）：支持极简单核心 3D 画布启动（可选 `?preset=classic` 体验 6 人样板）、统一「中枢」（共享记忆 / 受控本机引擎与预算 / 世界动态）、Schema 驱动通用 Skill、实时 3D 涌现建房与退休。下一阶段进入 **E1 · 唤醒母体大脑与自然共创**。
 
 ## 从哪里开始
 
 | 我想知道 | 阅读入口 |
 |---|---|
-| 现在做到哪了，下一个任务是什么 | [项目状态](docs/STATUS.md) · [P1.2 已验收 WS-02](docs/superpowers/plans/2026-12-30-world-save.md) |
+| 终极形态、核心因果链与微内核宪章红线 | [终极愿景与进化宪章](docs/VISION.md) · [决策记录 D12](docs/DECISIONS.md) |
+| 现在做到哪了，下一个阶段是什么 | [项目状态](docs/STATUS.md) · [进化路线图 E1~E4](docs/ROADMAP.md) |
 | Orca 多模型编排、角色协议与跨模型交接 | [研发编排手册](docs/ORCHESTRATION.md) · [接手指南](docs/HANDOFF.md) · [协作约定](AGENTS.md) |
-| 为什么做这个产品，用户回来时应该看到什么 | [产品愿景与交互](docs/PRODUCT.md) · [决策记录](docs/DECISIONS.md) |
-| 从输入到作品需要哪些模块 | [系统架构](docs/ARCHITECTURE.md) |
-| 一个 Agent 团队怎样连续几个月做同一个产品 | [自主项目引擎](docs/PROJECT-ENGINE.md) |
-| 哪些功能已排期，如何验收 | [开发路线图](docs/ROADMAP.md) · [Ralph 任务记录](scripts/ralph/prd.json) |
+| 双模式体验与 3D 自由造物空间 | [产品愿景与体验](docs/PRODUCT.md) |
+| 不可变微内核与可自由进化层架构 | [系统架构](docs/ARCHITECTURE.md) |
+| 长期项目治理与转向/止损参考 | [自主项目引擎](docs/PROJECT-ENGINE.md) |
 
 ## 本地启动
 
-使用 Node 22 和 Git for Windows。首次执行 npm ci，然后 npm run dev 打开 http://127.0.0.1:5173 。修改静态 HTML 或样式后重启开发服务器。npm run check 执行测试和构建。
+使用 Node 22 和 Git for Windows。首次执行 `npm ci`：
+
+- `npm run studio`：启动本机运行时工作室（`http://127.0.0.1:5174`，仅监听本机，含共享记忆、涌现与通用技能运行时）；
+- `npm run dev`：启动纯静态前端预览（`http://127.0.0.1:5173`，零后端请求）；
+- `npm run check`：运行全量自动化测试与构建。
 
 ## 当前协作方式
 

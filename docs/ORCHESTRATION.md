@@ -119,11 +119,6 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 ## 当前规划器交接快照
 
 - 2026-12-31 主会话由 Antigravity `gemini-4-neon` 推进（Codex 额度已恢复，可随时反向接手）；Developer 为 `gemini-helium` Medium，独立 Reviewer 为 `gemini-4-neon` Medium。
-- **Phase 2（`a4fb30d`）、Phase 3（`915bdc4`）与 D10 通用能力协议（`b2fd386`）** 均已验收并推送至 `origin/main`。
-- **D11 / U0 · 通用底座一步到位收敛（UC-01 ~ UC-04）已全部验收并本地 fast-forward 合入 `main`**（尚未推送 `origin/main`）：
-  - `U0-00` 独立设计检查提前闭环 5 项 P0（预设存储隔离、跨预设与动态 `stationId`、涌现工坊 SSOT 与可重建 `hubSeatsLayer`、`EngineProvider` SSRF/预占预算/CLI 边界、`390×844` 顶栏「中枢」防溢出）及 1 项 P1（`08b6188`）。
-  - `UC-01`（`36a9e79`）：单核心极简世界、预设存储隔离、涌现 Agent 建房/撤回/撤销重做与动态成员导航，R2 复审 `APPROVED`（198/198）。
-  - `UC-02`（`90a0420`）：`skill-registry.js`、`engine-provider.js`、`run-engine.js`、`world-feed.js` 与 `/api/skills`、`/api/runs`、`/api/engine`、`/api/feed`，首轮 `APPROVED`（204/204）。
-  - `UC-03`（`898e321`）+ 浏览器验收修复（`6c98a6d`）：`universal-host.js`、单核心默认画布、统一「中枢」三 Tab、动态 `hubSeatsLayer`、实时 3D 涌现与退休；R2 复审 `APPROVED` + `room-builder` `core` 主题补测（214/214）。
-  - `UC-04`：真实进程（默认引擎 `403`、SSRF `400`、密钥脱敏跨重启、`skill.memory-query`、涌现 SSOT 跨重启）与隔离浏览器（单核心启动、中枢、Schema 表单、实时派生「回声」与「回声工坊」并刷新还原、动态双凳开会、退休清理、`390×844` 夜间零溢出零重叠、`?preset=classic` 与 `?preview=1` 零请求）全部通过。
-- 下一步：等待用户确认是否体验新单核心通用底座（`http://127.0.0.1:5174/`）、是否将 U0 推送至 `origin/main`，并启动 **Phase 4 · 通用创造环境与隔离作品沙箱**。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
+- **Phase 2（`a4fb30d`）、Phase 3（`915bdc4`）、D10 通用能力协议（`b2fd386`）与 D11 / U0 通用底座（`21a78a2`）** 均已验收并推送至 `origin/main`（214/214 全绿）。
+- **D12 终极思想对齐已留迹落盘**：新增顶层宪章 [VISION.md](VISION.md)，更新 `DECISIONS.md`（D12）、`PRODUCT.md`、`ARCHITECTURE.md`、`ROADMAP.md`、`STATUS.md`、`AGENTS.md` 与 `README.md`，明确 `C -> A/B`、`自我演进 -> 能力进化、组织涌现`、不可变微内核 vs 可自由进化层边界、前台自然对话共创 + 后台自主心跳、允许 Agent 自主定义新奇 3D 建筑与装置、聚焦纯粹私有系统，并将后续主干重排为 **`E1 -> E2 -> E3 -> E4`**。
+- 下一步：与用户确认本轮宪章留迹（及是否推送至 `origin/main`），随即启动 **E1 · 唤醒母体大脑与自然共创** 的架构与设计规格。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
