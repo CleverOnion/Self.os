@@ -620,6 +620,7 @@ function isSharedGeo(g){
  for(const v of geos.values())if(v===g)return true
  return false
 }
+const eyeMat=new T.MeshBasicMaterial({color:0xd1ffff})
 function isSharedMat(m){
  if(m===standard||m===bulbs||m===eyeMat)return true
  for(const v of mats.values())if(v===m)return true
@@ -784,7 +785,6 @@ attachRoomLight(hubView)
 attachRoomTag(hubView)
 for(const model of studio.rooms)if(extraRoomIds.has(model.id))mountRoom(model)
 let bridgeLayer=group(scene),meeting=false,edit=false,selected=null,selectedObject=null,clock=0,arrivalKind=null,lastDispatchAgentId=null
-const eyeMat=new T.MeshBasicMaterial({color:0xd1ffff})
 function buildBot(agent,i){
  const {id,color:c}=agent,station=index.stations.get(agent.stationId)
  const g=group(scene),torso=group(g),head=group(torso,0,1.075,0)

@@ -23,6 +23,7 @@ import {
 } from '../src/world-builder.js'
 import { createAgentDirector, AGENT_STATES } from '../src/agent-navigation.js'
 import { validateWorldLayout, computeBridgeAnchor } from '../src/world-geometry.js'
+import { roomLayoutSpec, bridgeRenderPlan } from '../src/room-builder.js'
 
 function createMemoryStorage(initial = {}) {
   const map = new Map(Object.entries(initial))
@@ -381,4 +382,20 @@ test('mergeCustomWorld rejects emergent workshops and emergent rooms do not cons
   })
   assert.equal(res.ok, true)
   assert.equal(session.getState().customRoomCount, 0)
+})
+
+test('roomLayoutSpec and bridgeRenderPlan accept core theme for minimal world and still reject invalid themes', () => {
+  const world = createMinimalWorld()
+  const index = indexWorld(world)
+  const roomCore = index.rooms.get('room-core')
+  const hub = index.hub
+
+  const spec = roomLayoutSpec(roomCore)
+  assert.equal(spec.id, 'room-core')
+  assert.equal(spec.theme, 'core')
+
+  const plan = bridgeRenderPlan(roomCore, hub)
+  assert.ok(plan)
+
+  assert.throws(() => roomLayoutSpec({ ...roomCore, theme: 'invalid-theme' }), /Invalid room spec: theme/)
 })

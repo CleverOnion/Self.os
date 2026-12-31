@@ -1,6 +1,6 @@
 import { DEFAULT_ROOM_WIDTH, DEFAULT_ROOM_DEPTH, computeBridgeAnchor } from './world-geometry.js'
 
-const VALID_THEMES = ['research', 'design', 'dev', 'lab', 'workshop']
+const VALID_THEMES = ['research', 'design', 'dev', 'lab', 'workshop', 'core']
 const ANGLE_EPS = 1e-9
 
 function assertSpec(ok, message) {
