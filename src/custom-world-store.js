@@ -1,17 +1,24 @@
-import { createWorld, indexWorld } from './world.js'
+import { createWorld, createMinimalWorld, indexWorld, isProtectedRoomId } from './world.js'
 import { validateWorldLayout, computeBridgeAnchor } from './world-geometry.js'
 import { isCatalogAsset, validateRoomObjects } from './asset-catalog.js'
 
 export const CUSTOM_WORLD_KEY = 'self.os.world.custom.v1'
+export const CUSTOM_WORLD_KEYS = Object.freeze({
+  classic: 'self.os.world.custom.v1',
+  minimal: 'self.os.world.custom.minimal.v1'
+})
 export const CUSTOM_WORLD_VERSION = 1
 
-const PROTECTED_ROOM_IDS = new Set([
-  'room-research',
-  'room-design',
-  'room-dev',
-  'room-lab',
-  'room-meeting'
-])
+function resolveCustomWorldKey(preset = 'classic') {
+  if (typeof preset !== 'string' || !Object.hasOwn(CUSTOM_WORLD_KEYS, preset)) {
+    throw new Error('Invalid custom world preset: ' + String(preset))
+  }
+  return CUSTOM_WORLD_KEYS[preset]
+}
+
+function isEmergentRoom(room) {
+  return room?.emergent === true || (typeof room?.ownerAgentId === 'string' && room.ownerAgentId.length > 0)
+}
 
 const MESSAGES = Object.freeze({
   storageUnavailable: '无法读取浏览器存储，当前使用基础世界，本次无法保存自定义变更',
@@ -64,11 +71,14 @@ function enrichStations(world, index, roomId) {
 
 export function extractCustomWorld(world) {
   indexWorld(world)
+  const emergentRoomIds = new Set(
+    world.rooms.filter(isEmergentRoom).map(room => room.id)
+  )
   const rooms = world.rooms
-    .filter(room => !PROTECTED_ROOM_IDS.has(room.id))
+    .filter(room => !isProtectedRoomId(room.id, world) && !emergentRoomIds.has(room.id))
     .map(room => structuredClone(room))
   const objects = world.objects
-    .filter(item => isCatalogAsset(item.kind))
+    .filter(item => isCatalogAsset(item.kind) && !emergentRoomIds.has(item.roomId))
     .map(item => structuredClone(item))
   return {
     version: CUSTOM_WORLD_VERSION,
@@ -100,8 +110,11 @@ export function mergeCustomWorld(baseWorld, payload, { validateLayout = true } =
     if (!isPlainObject(room)) {
       throw new Error('Invalid custom world: room must be a plain object')
     }
-    if (PROTECTED_ROOM_IDS.has(room.id) || room.theme === 'meeting') {
+    if (isProtectedRoomId(room.id, baseWorld) || room.theme === 'meeting') {
       throw new Error('Invalid custom world: protected or meeting room not allowed')
+    }
+    if (isEmergentRoom(room)) {
+      throw new Error('Invalid custom world: emergent workshop not allowed')
     }
     const roomClone = structuredClone(room)
     const anchor = computeBridgeAnchor(roomClone, hub)
@@ -143,8 +156,13 @@ export function mergeCustomWorld(baseWorld, payload, { validateLayout = true } =
   return merged
 }
 
-export function createCustomWorldStore(getStorage = () => window.localStorage) {
+export function createCustomWorldStore(getStorage = () => window.localStorage, preset = 'classic') {
+  const storageKey = resolveCustomWorldKey(preset)
   let isProtected = false
+
+  function defaultBaseWorld() {
+    return preset === 'minimal' ? createMinimalWorld() : createWorld()
+  }
 
   function protect(baseWorld, reason, message) {
     isProtected = true
@@ -158,7 +176,7 @@ export function createCustomWorldStore(getStorage = () => window.localStorage) {
     }
   }
 
-  function load(baseWorld = createWorld(), options = {}) {
+  function load(baseWorld = defaultBaseWorld(), options = {}) {
     indexWorld(baseWorld)
     const validateLayout = options?.validateLayout !== false
     const storage = resolveStorage(getStorage)
@@ -168,7 +186,7 @@ export function createCustomWorldStore(getStorage = () => window.localStorage) {
 
     let raw
     try {
-      raw = storage.getItem(CUSTOM_WORLD_KEY)
+      raw = storage.getItem(storageKey)
     } catch {
       return protect(baseWorld, 'read-failed', MESSAGES.readFailed)
     }
@@ -257,7 +275,7 @@ export function createCustomWorldStore(getStorage = () => window.localStorage) {
     }
 
     try {
-      storage.setItem(CUSTOM_WORLD_KEY, serialized)
+      storage.setItem(storageKey, serialized)
       return {
         ok: true,
         saved: true,

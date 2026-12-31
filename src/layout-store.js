@@ -1,27 +1,56 @@
-import { createWorld, indexWorld, applyLayout, legacyLayout } from './world.js'
+import {
+  createWorld,
+  createMinimalWorld,
+  indexWorld,
+  applyLayout,
+  legacyLayout,
+  getBuiltInRoomIds
+} from './world.js'
 import { captureLayout, restoreLayout } from './layout-snapshot.js'
 import { computeBridgeAnchor, validateWorldLayout, WORLD_BOUNDS } from './world-geometry.js'
 import { findOpenRoomSlot } from './world-builder.js'
 
-const BUILT_IN_ROOM_IDS = Object.freeze([
-  'room-research',
-  'room-design',
-  'room-dev',
-  'room-lab'
-])
-
-const LAYOUT_MODES = Object.freeze({
-  desktop: Object.freeze({
-    oldKey: 'self-studio-3d-v2',
-    newKey: 'self.os.layout.v1.desktop',
-    portrait: false
+const PRESET_LAYOUT_MODES = Object.freeze({
+  classic: Object.freeze({
+    desktop: Object.freeze({
+      oldKey: 'self-studio-3d-v2',
+      newKey: 'self.os.layout.v1.desktop',
+      portrait: false
+    }),
+    portrait: Object.freeze({
+      oldKey: 'self-studio-3d-v2-p',
+      newKey: 'self.os.layout.v1.portrait',
+      portrait: true
+    })
   }),
-  portrait: Object.freeze({
-    oldKey: 'self-studio-3d-v2-p',
-    newKey: 'self.os.layout.v1.portrait',
-    portrait: true
+  minimal: Object.freeze({
+    desktop: Object.freeze({
+      oldKey: null,
+      newKey: 'self.os.layout.minimal.v1.desktop',
+      portrait: false
+    }),
+    portrait: Object.freeze({
+      oldKey: null,
+      newKey: 'self.os.layout.minimal.v1.portrait',
+      portrait: true
+    })
   })
 })
+
+function resolvePreset(preset) {
+  if (typeof preset !== 'string' || !Object.hasOwn(PRESET_LAYOUT_MODES, preset)) {
+    throw new Error('Invalid layout preset: ' + formatMode(preset))
+  }
+  return preset
+}
+
+function isEmergentRoom(room) {
+  return room?.emergent === true || (typeof room?.ownerAgentId === 'string' && room.ownerAgentId.length > 0)
+}
+
+function getBuiltInIslandIds(world, hubId) {
+  return getBuiltInRoomIds(world).filter(id => id !== hubId)
+}
 
 const MESSAGES = Object.freeze({
   legacyInvalid: '旧布局不可用，已使用默认布局并保留原数据',
@@ -41,16 +70,17 @@ function formatMode(mode) {
   return '[' + type + ']'
 }
 
-function getModeConfig(mode) {
-  if (typeof mode !== 'string' || !Object.hasOwn(LAYOUT_MODES, mode)) {
+function getModeConfig(mode, preset = 'classic') {
+  const modes = PRESET_LAYOUT_MODES[resolvePreset(preset)]
+  if (typeof mode !== 'string' || !Object.hasOwn(modes, mode)) {
     throw new Error('Invalid layout mode: ' + formatMode(mode))
   }
-  return LAYOUT_MODES[mode]
+  return modes[mode]
 }
 
-function createDefaultWorld(portrait, baseWorld) {
+function createDefaultWorld(portrait, baseWorld, preset = 'classic') {
   if (baseWorld === undefined) {
-    const world = createWorld()
+    const world = preset === 'minimal' ? createMinimalWorld() : createWorld()
     applyLayout(indexWorld(world), portrait)
     return world
   }
@@ -79,6 +109,7 @@ export function relocateUnplacedCustomRooms(world, placedIds) {
   const placedStationIds = new Set(placedStations.map(s => s.id))
   const placedWorld = {
     version: world.version,
+    ...(world.preset !== undefined ? { preset: world.preset } : {}),
     rooms: placedRooms,
     stations: placedStations,
     agents: world.agents.filter(a => placedStationIds.has(a.stationId)).map(a => structuredClone(a)),
@@ -189,7 +220,7 @@ function restoreOverlayLayout(baseWorld, snapshot) {
     coordinates.set(entry.id, { x: entry.x, z: entry.z })
   }
 
-  for (const id of BUILT_IN_ROOM_IDS) {
+  for (const id of getBuiltInIslandIds(baseWorld, index.hub.id)) {
     if (!coordinates.has(id)) {
       throw new Error('Invalid layout snapshot: missing built-in room ' + id)
     }
@@ -253,7 +284,7 @@ function parseLegacySnapshot(raw, portrait, baseWorld) {
 
   let resolvedWorld = world
   if (baseWorld !== undefined) {
-    const placedIds = new Set([index.hub.id, ...BUILT_IN_ROOM_IDS])
+    const placedIds = new Set([index.hub.id, ...getBuiltInIslandIds(world, index.hub.id)])
     resolvedWorld = relocateUnplacedCustomRooms(world, placedIds)
     if (!resolvedWorld) return null
   }
@@ -276,16 +307,17 @@ function isUnsupportedVersion(parsed) {
   )
 }
 
-export function createLayoutStore(getStorage = () => window.localStorage) {
+export function createLayoutStore(getStorage = () => window.localStorage, preset = 'classic') {
+  const activePreset = resolvePreset(preset)
   const protectedModes = new Set()
 
   function defaultResult(mode, config, options, baseWorld) {
-    let world = createDefaultWorld(config.portrait, baseWorld)
+    let world = createDefaultWorld(config.portrait, baseWorld, activePreset)
     if (baseWorld !== undefined) {
       const idx = indexWorld(world)
-      const placedIds = new Set([idx.hub.id, ...BUILT_IN_ROOM_IDS])
+      const placedIds = new Set([idx.hub.id, ...getBuiltInIslandIds(world, idx.hub.id)])
       const relocated = relocateUnplacedCustomRooms(world, placedIds)
-      world = relocated ?? createDefaultWorld(config.portrait)
+      world = relocated ?? createDefaultWorld(config.portrait, undefined, activePreset)
     }
     return {
       mode,
@@ -306,7 +338,7 @@ export function createLayoutStore(getStorage = () => window.localStorage) {
   }
 
   function load(mode, baseWorld) {
-    const config = getModeConfig(mode)
+    const config = getModeConfig(mode, activePreset)
     if (baseWorld !== undefined) indexWorld(baseWorld)
     const storage = resolveStorage(getStorage)
     if (!storage) {
@@ -332,7 +364,7 @@ export function createLayoutStore(getStorage = () => window.localStorage) {
       }
       try {
         const world = baseWorld === undefined
-          ? restoreLayout(createDefaultWorld(config.portrait), parsed)
+          ? restoreLayout(createDefaultWorld(config.portrait, undefined, activePreset), parsed)
           : restoreOverlayLayout(baseWorld, parsed)
         const snapshot = captureLayout(world)
         protectedModes.delete(mode)
@@ -359,6 +391,31 @@ export function createLayoutStore(getStorage = () => window.localStorage) {
       }
     }
 
+    if (config.oldKey === null) {
+      protectedModes.delete(mode)
+      if (baseWorld !== undefined) {
+        const candidate = createDefaultWorld(config.portrait, baseWorld, activePreset)
+        const idx = indexWorld(candidate)
+        const placedIds = new Set([idx.hub.id, ...getBuiltInIslandIds(candidate, idx.hub.id)])
+        const relocated = relocateUnplacedCustomRooms(candidate, placedIds)
+        if (!relocated) {
+          return protect(mode, config, 'snapshot-invalid', MESSAGES.snapshotInvalid, baseWorld)
+        }
+        return {
+          mode,
+          source: 'default',
+          world: relocated,
+          snapshot: captureLayout(relocated),
+          canSave: true,
+          protected: false,
+          needsSave: false,
+          reason: null,
+          message: ''
+        }
+      }
+      return defaultResult(mode, config, { canSave: true, reason: null, message: '' }, baseWorld)
+    }
+
     let oldRaw
     try {
       oldRaw = storage.getItem(config.oldKey)
@@ -369,9 +426,9 @@ export function createLayoutStore(getStorage = () => window.localStorage) {
     protectedModes.delete(mode)
     if (oldRaw === null) {
       if (baseWorld !== undefined) {
-        const candidate = createDefaultWorld(config.portrait, baseWorld)
+        const candidate = createDefaultWorld(config.portrait, baseWorld, activePreset)
         const idx = indexWorld(candidate)
-        const placedIds = new Set([idx.hub.id, ...BUILT_IN_ROOM_IDS])
+        const placedIds = new Set([idx.hub.id, ...getBuiltInIslandIds(candidate, idx.hub.id)])
         const relocated = relocateUnplacedCustomRooms(candidate, placedIds)
         if (!relocated) {
           return protect(mode, config, 'snapshot-invalid', MESSAGES.snapshotInvalid, baseWorld)
@@ -435,7 +492,7 @@ export function createLayoutStore(getStorage = () => window.localStorage) {
   }
 
   function save(mode, world) {
-    const config = getModeConfig(mode)
+    const config = getModeConfig(mode, activePreset)
     if (protectedModes.has(mode)) {
       return {
         ok: false,
@@ -446,7 +503,16 @@ export function createLayoutStore(getStorage = () => window.localStorage) {
       }
     }
 
-    const snapshot = captureLayout(world)
+    const fullSnapshot = captureLayout(world)
+    const emergentRoomIds = new Set(
+      world.rooms.filter(isEmergentRoom).map(room => room.id)
+    )
+    const snapshot = emergentRoomIds.size > 0
+      ? {
+          version: fullSnapshot.version,
+          rooms: fullSnapshot.rooms.filter(entry => !emergentRoomIds.has(entry.id))
+        }
+      : fullSnapshot
     const serialized = JSON.stringify(snapshot)
     const storage = resolveStorage(getStorage)
     if (!storage) {

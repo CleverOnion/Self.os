@@ -669,6 +669,38 @@ export function createAgentDirector(initialWorld) {
     currentWorld = cloned
     currentIndex = nextIndex
 
+    // Remove agents that no longer exist in the world
+    for (const agentId of Array.from(records.keys())) {
+      if (!currentIndex.agents.has(agentId)) {
+        records.delete(agentId)
+      }
+    }
+
+    // Initialize newly added agents at their home station
+    for (const agent of currentIndex.agents.values()) {
+      if (records.has(agent.id)) continue
+      const station = currentIndex.stations.get(agent.stationId)
+      const homeRoom = currentIndex.rooms.get(station.roomId)
+      const pos = stationStandWorld(homeRoom, station)
+      records.set(agent.id, {
+        agentId: agent.id,
+        state: AGENT_STATES.WORKING,
+        x: pos.x,
+        z: pos.z,
+        yaw: normalizeAngle(homeRoom.yaw + station.yaw),
+        currentRoomId: homeRoom.id,
+        targetRoomId: homeRoom.id,
+        targetObjectId: null,
+        destination: { kind: 'home' },
+        path: null,
+        progress: 1,
+        duration: 0,
+        delay: 0,
+        elapsed: 0,
+        statusText: describeStatus(currentIndex, agent, { kind: 'home' }, false)
+      })
+    }
+
     for (const rec of records.values()) {
       const agent = currentIndex.agents.get(rec.agentId)
       if (!agent) continue

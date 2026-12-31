@@ -61,8 +61,71 @@ function coordinates(item, point) {
 }
 
 // Derived indexes hold references into this particular world and are never serialized.
+const CLASSIC_BUILTIN_ROOM_IDS = Object.freeze([
+  'room-meeting',
+  'room-research',
+  'room-design',
+  'room-dev',
+  'room-lab'
+])
+const MINIMAL_BUILTIN_ROOM_IDS = Object.freeze([
+  'room-meeting',
+  'room-core'
+])
+const VALID_AVATAR_ACCESSORIES = new Set(['halo', 'antenna', 'ears', 'none'])
+const VALID_AGENT_ORIGINS = new Set(['core', 'seed', 'emergent'])
+
+export function getBuiltInRoomIds(world) {
+  return world?.preset === 'minimal' ? [...MINIMAL_BUILTIN_ROOM_IDS] : [...CLASSIC_BUILTIN_ROOM_IDS]
+}
+
+export function isProtectedRoomId(roomId, world) {
+  if (roomId === 'room-core' || roomId === 'room-meeting') return true
+  return getBuiltInRoomIds(world).includes(roomId)
+}
+
+export function createMinimalWorld() {
+  return {
+    version: 1,
+    preset: 'minimal',
+    rooms: [
+      { id:'room-meeting', theme:'meeting', name:'中央广场', x:0, z:0, yaw:0, accent:0xff813a },
+      { id:'room-core', theme:'core', name:'核心中枢', x:0, z:-4.6, yaw:0, width:4.6, depth:3.4, wall:0xc5e6db, accent:0x339b76, wallSide:'left' }
+    ],
+    stations: [
+      { id:'station-core-main', roomId:'room-core', x:0, z:-0.74, standX:0, standZ:1.06, yaw:0 }
+    ],
+    objects: [
+      { id:'desk-core-main', kind:'desk', stationId:'station-core-main', width:2.6, screen:4, accent:0x339b76 },
+      { id:'board-meeting', kind:'board', roomId:'room-meeting', x:0, z:-2.04 }
+    ],
+    agents: [
+      {
+        id:'agent-core',
+        stationId:'station-core-main',
+        name:'核心',
+        role:'调度内核',
+        origin:'core',
+        avatar:{ accessory:'halo' },
+        color:0x339b76,
+        seat:-Math.PI / 2,
+        delay:0,
+        task:'监听工作室动态与记忆线索',
+        desc:'统筹感知、记忆与任务调度，按需催生专业成员与工坊。'
+      }
+    ],
+    bridges: [
+      { id:'bridge-core', fromId:'room-core', toId:'room-meeting', gate:{ x:0, z:1.7 }, approach:{ x:0, z:1.1 } }
+    ]
+  }
+}
+
 export function indexWorld(world) {
   check(world?.version === 1, 'version')
+  const preset = world.preset === 'minimal' ? 'minimal' : 'classic'
+  if (world.preset !== undefined) {
+    check(world.preset === 'minimal' || world.preset === 'classic', 'preset')
+  }
   const ids = new Set()
   for (const key of ['rooms','stations','agents','objects','bridges']) {
     check(Array.isArray(world[key]), key)
@@ -88,7 +151,7 @@ export function indexWorld(world) {
       }
       hub = room
     } else {
-      check(['research','design','dev','lab','workshop'].includes(room.theme), room.id + ' theme')
+      check(['research','design','dev','lab','workshop','core'].includes(room.theme), room.id + ' theme')
       if (room.width !== undefined) {
         check(Number.isFinite(room.width) && room.width >= 2.4 && room.width <= 8, room.id + ' width')
       }
@@ -98,12 +161,22 @@ export function indexWorld(world) {
       if (room.wallSide !== undefined) {
         check(room.wallSide === 'left' || room.wallSide === 'right', room.id + ' wallSide')
       }
+      if (room.emergent !== undefined) {
+        check(typeof room.emergent === 'boolean', room.id + ' emergent')
+      }
+      if (room.ownerAgentId !== undefined) {
+        check(typeof room.ownerAgentId === 'string' && room.ownerAgentId.length > 0, room.id + ' ownerAgentId')
+      }
     }
     rooms.set(room.id, room)
   }
   check(hub, 'missing meeting room')
   const island = id => rooms.has(id) && id !== hub.id
-  for (const id of legacyIds) check(island(id), 'missing legacy room ' + id)
+  if (preset === 'minimal') {
+    check(island('room-core'), 'missing minimal room room-core')
+  } else {
+    for (const id of legacyIds) check(island(id), 'missing legacy room ' + id)
+  }
   for (const room of world.rooms) {
     if (room.id !== hub.id) roomObjects.set(room.id, [])
   }
@@ -117,6 +190,15 @@ export function indexWorld(world) {
     check(stations.has(agent.stationId), agent.id + ' stationId')
     check(!occupied.has(agent.stationId), 'occupied station ' + agent.stationId)
     check([agent.seat,agent.delay].every(Number.isFinite), agent.id + ' meeting')
+    if (agent.origin !== undefined) {
+      check(VALID_AGENT_ORIGINS.has(agent.origin), agent.id + ' origin')
+    }
+    if (agent.avatar !== undefined) {
+      check(agent.avatar !== null && typeof agent.avatar === 'object' && !Array.isArray(agent.avatar), agent.id + ' avatar')
+      if (agent.avatar.accessory !== undefined) {
+        check(VALID_AVATAR_ACCESSORIES.has(agent.avatar.accessory), agent.id + ' avatar.accessory')
+      }
+    }
     occupied.add(agent.stationId)
     agents.set(agent.id, agent)
   }
@@ -156,7 +238,7 @@ export function indexWorld(world) {
   }
   check(bridges.size === rooms.size - 1, 'missing bridge')
   const defaults = new Map(world.rooms.map(({id,x,z}) => [id,{x,z}]))
-  return { rooms, stations, agents, desks, board, hub, bridges, defaults, objects, roomObjects }
+  return { preset, rooms, stations, agents, desks, board, hub, bridges, defaults, objects, roomObjects }
 }
 
 // self-studio-3d-v2 stores anonymous pairs. Only this boundary knows the old order.
@@ -170,6 +252,14 @@ export function legacyLayout(index) {
 }
 
 export function applyLayout(index, portrait, saved) {
+  if (index.preset === 'minimal') {
+    const core = index.rooms.get('room-core')
+    if (core) {
+      core.x = 0
+      core.z = portrait ? -5.6 : -4.6
+    }
+    return
+  }
   const valid = Array.isArray(saved) && saved.length === legacyIds.length && legacyIds.every((id,i) => {
     const pair = saved[i], home = index.defaults.get(id)
     if (!Array.isArray(pair) || pair.length !== 2) return false

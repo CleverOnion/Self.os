@@ -1,4 +1,4 @@
-import { indexWorld } from './world.js'
+import { indexWorld, isProtectedRoomId } from './world.js'
 import {
   DEFAULT_ROOM_WIDTH,
   DEFAULT_ROOM_DEPTH,
@@ -17,13 +17,16 @@ export const MAX_CUSTOM_ROOMS = 6
 export const MAX_ROOM_OBJECTS = 12
 export const MAX_HISTORY = 50
 
-const PROTECTED_ROOM_IDS = new Set([
-  'room-research',
-  'room-design',
-  'room-dev',
-  'room-lab',
-  'room-meeting'
+const PROTECTED_AGENT_IDS = new Set([
+  'agent-core',
+  'agent-yaya',
+  'agent-pudding',
+  'agent-grape',
+  'agent-orange',
+  'agent-whale',
+  'agent-spark'
 ])
+const VALID_AVATAR_ACCESSORIES = new Set(['halo', 'antenna', 'ears', 'none'])
 
 const PRESET_ROOM_SLOTS = [
   { x: 0, z: -7.8 },
@@ -179,16 +182,306 @@ function toSerializableObject(spec, validated) {
   return result
 }
 
+function isEmergentRoom(room) {
+  return room?.emergent === true || (typeof room?.ownerAgentId === 'string' && room.ownerAgentId.length > 0)
+}
+
 function countCustomEntities(world) {
   let customRoomCount = 0
   let customObjectCount = 0
   for (const room of world.rooms) {
-    if (!PROTECTED_ROOM_IDS.has(room.id)) customRoomCount++
+    if (!isProtectedRoomId(room.id, world) && !isEmergentRoom(room)) customRoomCount++
   }
   for (const item of world.objects) {
     if (isCatalogAsset(item.kind)) customObjectCount++
   }
   return { customRoomCount, customObjectCount }
+}
+
+function redistributeSeats(agents) {
+  const count = agents.length
+  if (count === 0) return
+  for (let i = 0; i < count; i++) {
+    const raw = -Math.PI / 2 + (Math.PI * 2 * i) / count
+    agents[i].seat = round4(Math.atan2(Math.sin(raw), Math.cos(raw)))
+    agents[i].delay = round4(Math.min(0.54, i * 0.08))
+  }
+}
+
+export function addEmergentAgent(world, params = {}, options = {}) {
+  const fail = (reason, message) => ({
+    ok: false,
+    reason,
+    error: message,
+    message,
+    world: structuredClone(world)
+  })
+  if (!isPlainObject(params)) return fail('invalid-agent', '成员参数不合法')
+  if (!isPlainObject(options)) return fail('invalid-options', '构建选项不合法')
+
+  const currentIndex = indexWorld(world)
+  const layoutOpts = extractLayoutOptions(options)
+  const ids = collectIds(world)
+
+  const id = params.id
+  if (typeof id !== 'string' || !ID_PATTERN.test(id)) {
+    return fail('invalid-agent', '成员标识格式无效')
+  }
+  if (ids.has(id)) {
+    return fail('duplicate-id', '成员标识已存在')
+  }
+
+  const name = typeof params.name === 'string' ? params.name.trim() : ''
+  if (name.length < 1 || name.length > 40) {
+    return fail('invalid-agent', '成员名称长度需在 1 到 40 字之间')
+  }
+
+  const role = typeof params.role === 'string' && params.role.trim().length > 0
+    ? params.role.trim()
+    : '专业成员'
+  const desc = typeof params.desc === 'string' && params.desc.trim().length > 0
+    ? params.desc.trim()
+    : '按需涌现的协作伙伴，负责专项任务与线索处理。'
+  const task = typeof params.task === 'string' && params.task.trim().length > 0
+    ? params.task.trim()
+    : '正在工位待命'
+  const color = Number.isFinite(params.color) ? params.color : 0x5c85b5
+  const accessory = VALID_AVATAR_ACCESSORIES.has(params.accessory) ? params.accessory : 'antenna'
+  const createWorkshop = params.createWorkshop !== false
+  const slug = id.startsWith('agent-') ? id.slice('agent-'.length) : id
+
+  const next = structuredClone(world)
+  const nextIds = collectIds(next)
+  nextIds.add(id)
+
+  let workshop = null
+  let bridge = null
+  let fallbackUsed = false
+  let targetRoomId = null
+  const wsInput = isPlainObject(params.workshop) ? params.workshop : null
+
+  if (createWorkshop) {
+    const roomId = wsInput && typeof wsInput.roomId === 'string' && ID_PATTERN.test(wsInput.roomId) && !nextIds.has(wsInput.roomId)
+      ? wsInput.roomId
+      : (nextIds.has('room-' + slug) ? allocateUniqueId(nextIds, 'room-em-') : 'room-' + slug)
+    nextIds.add(roomId)
+
+    const roomName = (typeof params.workshopName === 'string' && params.workshopName.trim().length > 0)
+      ? params.workshopName.trim()
+      : (wsInput && typeof wsInput.name === 'string' && wsInput.name.trim().length > 0
+        ? wsInput.name.trim()
+        : name + '工坊')
+
+    const width = Number.isFinite(wsInput?.width) ? wsInput.width : 4.4
+    const depth = Number.isFinite(wsInput?.depth) ? wsInput.depth : 3.2
+    const yaw = Number.isFinite(wsInput?.yaw) ? wsInput.yaw : 0
+    const wallSide = wsInput?.wallSide === 'left' || wsInput?.wallSide === 'right' ? wsInput.wallSide : 'right'
+    const wall = Number.isFinite(wsInput?.wall) ? wsInput.wall : 0xdde5ef
+    const accent = Number.isFinite(wsInput?.accent) ? wsInput.accent : color
+
+    const hasExactCoords = wsInput && Number.isFinite(wsInput.x) && Number.isFinite(wsInput.z)
+    let pos = null
+    if (hasExactCoords) {
+      const candidateRoom = {
+        id: roomId,
+        theme: 'workshop',
+        name: roomName,
+        x: wsInput.x,
+        z: wsInput.z,
+        yaw,
+        width,
+        depth,
+        wallSide,
+        wall,
+        accent,
+        emergent: true,
+        ownerAgentId: id
+      }
+      const candidateBridge = buildBridgeRecord(candidateRoom, currentIndex.hub, nextIds)
+      const probe = structuredClone(next)
+      probe.rooms.push(candidateRoom)
+      probe.bridges.push(candidateBridge)
+      try {
+        indexWorld(probe)
+        if (validateWorldLayout(probe, layoutOpts).valid) {
+          pos = { x: wsInput.x, z: wsInput.z }
+        }
+      } catch {
+        pos = null
+      }
+      if (!pos) fallbackUsed = true
+    }
+
+    if (!pos) {
+      try {
+        pos = findOpenRoomSlot(next, { width, depth, yaw, wallSide, theme: 'workshop' }, layoutOpts)
+      } catch {
+        return fail('invalid-workshop', '工坊参数不合法')
+      }
+      if (!pos) {
+        return fail('no-space', '空间已满，无法新建工坊')
+      }
+    }
+
+    workshop = {
+      id: roomId,
+      theme: 'workshop',
+      name: roomName,
+      x: pos.x,
+      z: pos.z,
+      yaw,
+      width,
+      depth,
+      wallSide,
+      wall,
+      accent,
+      emergent: true,
+      ownerAgentId: id
+    }
+    bridge = buildBridgeRecord(workshop, currentIndex.hub, nextIds)
+    nextIds.add(bridge.id)
+    next.rooms.push(workshop)
+    next.bridges.push(bridge)
+    targetRoomId = workshop.id
+  } else {
+    targetRoomId = params.roomId
+    if (typeof targetRoomId !== 'string' || !currentIndex.rooms.has(targetRoomId) || targetRoomId === currentIndex.hub.id) {
+      return fail('invalid-room', '目标工坊不存在或不可分配')
+    }
+  }
+
+  const stationId = wsInput && typeof wsInput.stationId === 'string' && ID_PATTERN.test(wsInput.stationId) && !nextIds.has(wsInput.stationId)
+    ? wsInput.stationId
+    : (nextIds.has('station-' + slug) ? allocateUniqueId(nextIds, 'station-em-') : 'station-' + slug)
+  nextIds.add(stationId)
+
+  const deskId = wsInput && typeof wsInput.deskId === 'string' && ID_PATTERN.test(wsInput.deskId) && !nextIds.has(wsInput.deskId)
+    ? wsInput.deskId
+    : (nextIds.has('desk-' + slug) ? allocateUniqueId(nextIds, 'desk-em-') : 'desk-' + slug)
+  nextIds.add(deskId)
+
+  const station = {
+    id: stationId,
+    roomId: targetRoomId,
+    x: 0,
+    z: -0.74,
+    standX: 0,
+    standZ: 1.06,
+    yaw: 0
+  }
+  const desk = {
+    id: deskId,
+    kind: 'desk',
+    stationId,
+    width: 2.2,
+    screen: 4,
+    accent: color
+  }
+  const agent = {
+    id,
+    stationId,
+    name,
+    role,
+    origin: 'emergent',
+    avatar: { accessory },
+    color,
+    seat: -Math.PI / 2,
+    delay: 0,
+    task,
+    desc
+  }
+
+  next.stations.push(station)
+  next.objects.push(desk)
+  next.agents.push(agent)
+  redistributeSeats(next.agents)
+
+  try {
+    indexWorld(next)
+  } catch (err) {
+    return fail('invalid-world', err?.message || '涌现成员校验失败')
+  }
+  const layoutCheck = validateWorldLayout(next, layoutOpts)
+  if (!layoutCheck.valid) {
+    return fail('invalid-placement', '工坊位置越界或与其他房间重叠')
+  }
+
+  return {
+    ok: true,
+    world: next,
+    agent: structuredClone(agent),
+    workshop: workshop ? structuredClone(workshop) : null,
+    bridge: bridge ? structuredClone(bridge) : null,
+    station: structuredClone(station),
+    desk: structuredClone(desk),
+    fallbackUsed
+  }
+}
+
+export function removeEmergentAgent(world, agentId) {
+  const fail = (reason, message) => ({
+    ok: false,
+    reason,
+    error: message,
+    message,
+    world: structuredClone(world)
+  })
+  if (typeof agentId !== 'string' || agentId.length === 0) {
+    return fail('not-found', '未找到指定成员')
+  }
+  const agent = world.agents.find(a => a.id === agentId)
+  if (!agent) {
+    return fail('not-found', '未找到指定成员')
+  }
+  if (PROTECTED_AGENT_IDS.has(agentId) || agent.origin === 'core' || agent.origin === 'seed') {
+    return fail('protected', '内置核心或种子成员受保护，无法移除')
+  }
+
+  const next = structuredClone(world)
+  const station = next.stations.find(s => s.id === agent.stationId)
+  const roomId = station?.roomId ?? null
+
+  next.agents = next.agents.filter(a => a.id !== agentId)
+  const removedStationId = station?.id ?? null
+  let removedDeskId = null
+  if (removedStationId) {
+    next.stations = next.stations.filter(s => s.id !== removedStationId)
+    const desk = next.objects.find(o => o.kind === 'desk' && o.stationId === removedStationId)
+    removedDeskId = desk?.id ?? null
+    next.objects = next.objects.filter(o => !(o.kind === 'desk' && o.stationId === removedStationId))
+  }
+
+  let removedRoomId = null
+  let removedBridgeId = null
+  if (roomId) {
+    const room = next.rooms.find(r => r.id === roomId)
+    const isEmergentOwnerRoom = room && !isProtectedRoomId(room.id, next)
+      && (room.emergent === true || room.ownerAgentId === agentId)
+    if (isEmergentOwnerRoom) {
+      const hasOtherStations = next.stations.some(s => s.roomId === roomId)
+      const hasCustomObjects = next.objects.some(o => o.roomId === roomId && isCatalogAsset(o.kind))
+      if (!hasOtherStations && !hasCustomObjects) {
+        removedRoomId = roomId
+        const bridge = next.bridges.find(b => b.fromId === roomId)
+        removedBridgeId = bridge?.id ?? null
+        next.rooms = next.rooms.filter(r => r.id !== roomId)
+        next.bridges = next.bridges.filter(b => b.fromId !== roomId)
+      }
+    }
+  }
+
+  redistributeSeats(next.agents)
+  indexWorld(next)
+
+  return {
+    ok: true,
+    world: next,
+    removedAgentId: agentId,
+    removedStationId,
+    removedDeskId,
+    removedRoomId,
+    removedBridgeId
+  }
 }
 
 function validateNonNegativeInt(value, name) {
@@ -536,7 +829,7 @@ export function createBuildSession(initialWorld, options = {}) {
   }
 
   function removeRoom(roomId) {
-    if (typeof roomId === 'string' && PROTECTED_ROOM_IDS.has(roomId)) {
+    if (typeof roomId === 'string' && isProtectedRoomId(roomId, current)) {
       return { ok: false, reason: 'protected', message: '内置核心房间受保护，无法删除' }
     }
     if (typeof roomId !== 'string' || !current.rooms.some(r => r.id === roomId)) {
@@ -732,6 +1025,44 @@ export function createBuildSession(initialWorld, options = {}) {
     }
   }
 
+  function addEmergentAgentInSession(params = {}) {
+    const result = addEmergentAgent(current, params, layoutOpts)
+    if (!result.ok) {
+      return {
+        ...result,
+        canUndo: undoStack.length > 0,
+        canRedo: redoStack.length > 0
+      }
+    }
+    pushHistory(current)
+    current = result.world
+    return {
+      ...result,
+      world: structuredClone(current),
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
+    }
+  }
+
+  function removeEmergentAgentInSession(agentId) {
+    const result = removeEmergentAgent(current, agentId)
+    if (!result.ok) {
+      return {
+        ...result,
+        canUndo: undoStack.length > 0,
+        canRedo: redoStack.length > 0
+      }
+    }
+    pushHistory(current)
+    current = result.world
+    return {
+      ...result,
+      world: structuredClone(current),
+      canUndo: undoStack.length > 0,
+      canRedo: redoStack.length > 0
+    }
+  }
+
   return {
     getState,
     syncWorld,
@@ -739,6 +1070,8 @@ export function createBuildSession(initialWorld, options = {}) {
     removeRoom,
     addObject,
     removeObject,
+    addEmergentAgent: addEmergentAgentInSession,
+    removeEmergentAgent: removeEmergentAgentInSession,
     undo,
     redo
   }

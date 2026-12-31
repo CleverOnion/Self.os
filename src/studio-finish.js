@@ -17,11 +17,14 @@ const defaultRoomWidth = 5.59
 const defaultRoomDepth = 3.9
 const themeFabricIndex = { research: 0, design: 1, dev: 2, lab: 3 }
 const workshopFabric = Object.freeze({ color:'#c97b52', motif:'diamond', x:0, width:3.1 })
+const coreFabric = Object.freeze({ color:'#3c9e82', motif:'orbit', x:0, width:2.9 })
 
 export function roomFabricFor(room) {
   const theme = room?.theme
   const idx = Object.hasOwn(themeFabricIndex, theme) ? themeFabricIndex[theme] : undefined
-  const base = idx !== undefined ? roomFabrics[idx] : workshopFabric
+  const base = theme === 'core'
+    ? coreFabric
+    : idx !== undefined ? roomFabrics[idx] : workshopFabric
   const roomW = Number.isFinite(room?.width) && room.width > 0 ? room.width : defaultRoomWidth
   const roomD = Number.isFinite(room?.depth) && room.depth > 0 ? room.depth : defaultRoomDepth
   const maxWidth = Math.max(0.4, roomW - 1.2)
