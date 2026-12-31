@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { createWorld } from './world.js'
+import { createMinimalWorld, createWorld } from './world.js'
 import {
+  CAPABILITY_CATALOG,
+  CORE_CAPABILITIES,
   SEED_CAPABILITIES,
   isCapabilitySubset,
   isValidId,
@@ -13,13 +15,22 @@ import {
 
 const VERSION = 1
 const SET_CAPS_KEYS = new Set(['agentId', 'capabilities'])
-const REGISTER_KEYS = new Set(['id', 'name', 'role', 'desc', 'stationId', 'capabilities', 'parentAgentId'])
+const REGISTER_KEYS = new Set([
+  'id', 'name', 'role', 'desc', 'stationId', 'capabilities', 'parentAgentId', 'avatar', 'workshop'
+])
 const RETIRE_KEYS = new Set(['agentId'])
-const VALID_ORIGINS = new Set(['seed', 'emergent'])
+const VALID_ORIGINS = new Set(['core', 'seed', 'emergent'])
 const VALID_STATUSES = new Set(['active', 'retired'])
+const VALID_ACCESSORIES = new Set(['halo', 'antenna', 'ears', 'none'])
+const VALID_WALL_SIDES = new Set(['left', 'right'])
+const AVATAR_KEYS = new Set(['color', 'accessory'])
+const WORKSHOP_KEYS = new Set([
+  'roomId', 'name', 'x', 'z', 'yaw', 'width', 'depth', 'wallSide', 'wall', 'accent', 'stationId', 'deskId'
+])
 const AGENT_RECORD_KEYS = new Set([
   'id', 'name', 'role', 'desc', 'stationId', 'origin',
-  'parentAgentId', 'capabilities', 'status', 'createdAt', 'updatedAt'
+  'parentAgentId', 'capabilities', 'status', 'createdAt', 'updatedAt',
+  'avatar', 'workshop'
 ])
 
 function checksum(state) {
@@ -43,12 +54,97 @@ function extractTaskExecutors(capabilities) {
   return result
 }
 
-function createSeedState(world, now) {
+function validateAvatar(avatar) {
+  if (avatar === undefined || avatar === null) return { ok: true, value: undefined }
+  if (!hasOnlyKeys(avatar, AVATAR_KEYS)) return { ok: false, error: '无效的 avatar 配置。' }
+  const out = {}
+  if (avatar.color !== undefined) {
+    if (!Number.isInteger(avatar.color) || avatar.color < 0 || avatar.color > 0xffffff) {
+      return { ok: false, error: 'avatar.color 必须是 0 到 0xffffff 的整数。' }
+    }
+    out.color = avatar.color
+  }
+  if (avatar.accessory !== undefined) {
+    if (typeof avatar.accessory !== 'string' || !VALID_ACCESSORIES.has(avatar.accessory)) {
+      return { ok: false, error: 'avatar.accessory 取值无效。' }
+    }
+    out.accessory = avatar.accessory
+  }
+  return { ok: true, value: out }
+}
+
+function validateWorkshop(ws) {
+  if (ws === undefined || ws === null) return { ok: true, value: undefined }
+  if (!hasOnlyKeys(ws, WORKSHOP_KEYS)) return { ok: false, error: '无效的 workshop 配置。' }
+  if (!isValidId(ws.roomId) || !isValidId(ws.stationId) || !isValidId(ws.deskId)) {
+    return { ok: false, error: 'workshop 的 ID 格式无效。' }
+  }
+  if (typeof ws.name !== 'string' || !ws.name.trim() || ws.name.trim().length > 40) {
+    return { ok: false, error: 'workshop.name 长度需在 1 到 40 字之间。' }
+  }
+  if (!Number.isFinite(ws.x) || Math.abs(ws.x) > 40 || !Number.isFinite(ws.z) || Math.abs(ws.z) > 40) {
+    return { ok: false, error: 'workshop 坐标超出允许范围。' }
+  }
+  if (!Number.isFinite(ws.yaw) || Math.abs(ws.yaw) > Math.PI * 2) {
+    return { ok: false, error: 'workshop.yaw 无效。' }
+  }
+  if (!Number.isFinite(ws.width) || ws.width < 2.4 || ws.width > 8) {
+    return { ok: false, error: 'workshop.width 超出允许范围。' }
+  }
+  if (!Number.isFinite(ws.depth) || ws.depth < 2.2 || ws.depth > 6) {
+    return { ok: false, error: 'workshop.depth 超出允许范围。' }
+  }
+  if (ws.wallSide !== undefined && !VALID_WALL_SIDES.has(ws.wallSide)) {
+    return { ok: false, error: 'workshop.wallSide 无效。' }
+  }
+  if (!Number.isInteger(ws.wall) || ws.wall < 0 || ws.wall > 0xffffff) {
+    return { ok: false, error: 'workshop.wall 无效。' }
+  }
+  if (!Number.isInteger(ws.accent) || ws.accent < 0 || ws.accent > 0xffffff) {
+    return { ok: false, error: 'workshop.accent 无效。' }
+  }
+  const value = {
+    roomId: ws.roomId,
+    name: ws.name.trim(),
+    x: ws.x,
+    z: ws.z,
+    yaw: ws.yaw,
+    width: ws.width,
+    depth: ws.depth,
+    wall: ws.wall,
+    accent: ws.accent,
+    stationId: ws.stationId,
+    deskId: ws.deskId
+  }
+  if (ws.wallSide !== undefined) value.wallSide = ws.wallSide
+  return { ok: true, value }
+}
+
+function createSeedState(world, now, { includeCore = false, includeSkills = false } = {}) {
   const ts = now()
-  return {
-    version: VERSION,
-    revision: 0,
-    agents: world.agents.map(agent => ({
+  const agents = []
+  if (includeCore) {
+    const coreWorld = createMinimalWorld()
+    const coreAgent = coreWorld.agents[0]
+    if (coreAgent) {
+      agents.push({
+        id: coreAgent.id,
+        name: coreAgent.name,
+        role: coreAgent.role,
+        desc: coreAgent.desc ?? '',
+        stationId: coreAgent.stationId ?? null,
+        origin: 'core',
+        parentAgentId: null,
+        capabilities: includeSkills ? [...CORE_CAPABILITIES] : CAPABILITY_CATALOG.map(c => c.id),
+        status: 'active',
+        avatar: { color: coreAgent.color, accessory: coreAgent.avatar?.accessory ?? 'halo' },
+        createdAt: ts,
+        updatedAt: ts
+      })
+    }
+  }
+  for (const agent of world.agents) {
+    agents.push({
       id: agent.id,
       name: agent.name,
       role: agent.role,
@@ -60,36 +156,48 @@ function createSeedState(world, now) {
       status: 'active',
       createdAt: ts,
       updatedAt: ts
-    }))
+    })
+  }
+  return {
+    version: VERSION,
+    revision: 0,
+    agents
   }
 }
 
-function validateAgentRecord(record, seenIds, validStations) {
+function validateAgentRecord(record, seenIds, validStations, includeSkills) {
   if (!hasOnlyKeys(record, AGENT_RECORD_KEYS)) return false
   if (!isValidId(record.id) || seenIds.has(record.id)) return false
   if (typeof record.name !== 'string' || !record.name.trim() || record.name.trim().length > 40) return false
   if (typeof record.role !== 'string' || !record.role.trim() || record.role.trim().length > 40) return false
   if (typeof record.desc !== 'string' || record.desc.length > 200) return false
-  if (record.stationId !== null && (typeof record.stationId !== 'string' || !validStations.has(record.stationId))) {
-    return false
-  }
   if (!VALID_ORIGINS.has(record.origin)) return false
+  if (record.stationId !== null) {
+    if (typeof record.stationId !== 'string') return false
+    if (record.origin === 'emergent') {
+      if (!isValidId(record.stationId)) return false
+    } else if (!validStations.has(record.stationId)) {
+      return false
+    }
+  }
   if (record.parentAgentId !== null && typeof record.parentAgentId !== 'string') return false
   if (!VALID_STATUSES.has(record.status)) return false
-  const caps = normalizeCapabilities(record.capabilities)
+  const caps = normalizeCapabilities(record.capabilities, { includeSkills })
   if (!caps.ok) return false
   if (record.status === 'retired' && record.capabilities.length > 0) return false
+  if (record.avatar !== undefined && !validateAvatar(record.avatar).ok) return false
+  if (record.workshop !== undefined && !validateWorkshop(record.workshop).ok) return false
   if (typeof record.createdAt !== 'string' || typeof record.updatedAt !== 'string') return false
   seenIds.add(record.id)
   return true
 }
 
-function restore(file, world, now, validStations) {
+function restore(file, world, now, validStations, options) {
   let raw
   try {
     raw = readFileSync(file, 'utf8')
   } catch (error) {
-    if (error.code === 'ENOENT') return createSeedState(world, now)
+    if (error.code === 'ENOENT') return createSeedState(world, now, options)
     throw error
   }
   const parsed = JSON.parse(raw)
@@ -108,22 +216,32 @@ function restore(file, world, now, validStations) {
   }
   const seenIds = new Set()
   for (const record of state.agents) {
-    if (!validateAgentRecord(record, seenIds, validStations)) {
+    if (!validateAgentRecord(record, seenIds, validStations, options.includeSkills)) {
       throw Error('Invalid agent record')
     }
   }
   return state
 }
 
-export function createRuntimeRegistry({ file, world = createWorld(), now = () => new Date().toISOString() }) {
-  const validStations = new Set(world.stations.map(s => s.id))
+export function createRuntimeRegistry({
+  file,
+  world = createWorld(),
+  now = () => new Date().toISOString(),
+  includeCore = false,
+  includeSkills = false
+}) {
+  const validStations = new Set([
+    ...world.stations.map(s => s.id),
+    ...createMinimalWorld().stations.map(s => s.id)
+  ])
+  const seedOptions = { includeCore, includeSkills }
   let state
   let storageError = null
 
   try {
-    state = restore(file, world, now, validStations)
+    state = restore(file, world, now, validStations, seedOptions)
   } catch {
-    state = createSeedState(world, now)
+    state = createSeedState(world, now, seedOptions)
     storageError = '运行时注册表读取或校验失败，已回退为初始种子配置并保护原文件。'
   }
 
@@ -133,7 +251,7 @@ export function createRuntimeRegistry({ file, world = createWorld(), now = () =>
       revision: state.revision,
       storageBlocked: storageError !== null,
       error: storageError,
-      capabilities: listCapabilities(),
+      capabilities: listCapabilities({ includeSkills }),
       agents: structuredClone(state.agents)
     }
   }
@@ -180,7 +298,7 @@ export function createRuntimeRegistry({ file, world = createWorld(), now = () =>
     if (!hasOnlyKeys(payload, SET_CAPS_KEYS) || typeof payload.agentId !== 'string' || !payload.agentId) {
       return { ok: false, status: 400, error: '无效的能力绑定参数。' }
     }
-    const normalized = normalizeCapabilities(payload.capabilities)
+    const normalized = normalizeCapabilities(payload.capabilities, { includeSkills })
     if (!normalized.ok) {
       return { ok: false, status: 400, error: normalized.error }
     }
@@ -272,10 +390,15 @@ export function createRuntimeRegistry({ file, world = createWorld(), now = () =>
       }
     }
 
-    const normalized = normalizeCapabilities(payload.capabilities)
+    const normalized = normalizeCapabilities(payload.capabilities, { includeSkills })
     if (!normalized.ok) {
       return { ok: false, status: 400, error: normalized.error }
     }
+
+    const avatarCheck = validateAvatar(payload.avatar)
+    if (!avatarCheck.ok) return { ok: false, status: 400, error: avatarCheck.error }
+    const workshopCheck = validateWorkshop(payload.workshop)
+    if (!workshopCheck.ok) return { ok: false, status: 400, error: workshopCheck.error }
 
     let parentAgentId = null
     if (payload.parentAgentId !== undefined && payload.parentAgentId !== null) {
@@ -294,10 +417,11 @@ export function createRuntimeRegistry({ file, world = createWorld(), now = () =>
 
     let stationId = null
     if (payload.stationId !== undefined && payload.stationId !== null) {
-      if (typeof payload.stationId !== 'string' || !payload.stationId) {
+      if (typeof payload.stationId !== 'string' || !payload.stationId || !isValidId(payload.stationId)) {
         return { ok: false, status: 400, error: '工位 ID 无效。' }
       }
-      if (!validStations.has(payload.stationId)) {
+      const matchesWorkshop = workshopCheck.value?.stationId === payload.stationId
+      if (!includeCore && !matchesWorkshop && !validStations.has(payload.stationId)) {
         return { ok: false, status: 400, error: '指定工位不存在。' }
       }
       if (state.agents.some(a => a.status === 'active' && a.stationId === payload.stationId)) {
@@ -320,6 +444,8 @@ export function createRuntimeRegistry({ file, world = createWorld(), now = () =>
       createdAt: ts,
       updatedAt: ts
     }
+    if (avatarCheck.value !== undefined) created.avatar = avatarCheck.value
+    if (workshopCheck.value !== undefined) created.workshop = workshopCheck.value
     const saved = commit({ ...state, revision: state.revision + 1, agents: [...state.agents, created] })
     if (!saved.ok) return saved
     return {
@@ -339,7 +465,7 @@ export function createRuntimeRegistry({ file, world = createWorld(), now = () =>
     if (idx === -1) return { ok: false, status: 404, error: '未找到指定成员。' }
     const target = state.agents[idx]
     if (target.origin !== 'emergent') {
-      return { ok: false, status: 403, error: '内置种子成员不可移除。' }
+      return { ok: false, status: 403, error: '内置核心或种子成员不可移除。' }
     }
     if (target.status === 'retired') {
       return { ok: false, status: 409, error: '该成员已退休。' }

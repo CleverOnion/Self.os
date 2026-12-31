@@ -286,7 +286,12 @@ test('runtime and tasks APIs enforce allowlists, size limits, parent subset chec
   const rtInitial = JSON.parse(rtGet.text)
   assert.equal(rtInitial.version, 1)
   assert.equal(rtInitial.storageBlocked, false)
-  assert.equal(rtInitial.agents.length, 6)
+  assert.equal(rtInitial.agents.length, 7)
+  assert.equal(rtInitial.capabilities.length, 5)
+  const coreAgent = rtInitial.agents.find(a => a.id === 'agent-core')
+  assert.ok(coreAgent)
+  assert.equal(coreAgent.origin, 'core')
+  assert.equal(coreAgent.capabilities.length, 5)
   assert.equal(rtInitial.executors[0].id, 'maze-batch')
 
   assert.equal((await send(' '.repeat(8193), {}, '/api/runtime', 'POST')).status, 413)
@@ -296,9 +301,10 @@ test('runtime and tasks APIs enforce allowlists, size limits, parent subset chec
   // /api/tasks list & query validation
   const tasksList = await send(undefined, {}, '/api/tasks', 'GET')
   assert.equal(tasksList.status, 200)
-  assert.equal(JSON.parse(tasksList.text).tasks.length, 1)
-  assert.equal(JSON.parse(tasksList.text).tasks[0].agentId, 'agent-spark')
-  assert.equal(JSON.parse(tasksList.text).tasks[0].executorId, 'maze-batch')
+  const listedTasks = JSON.parse(tasksList.text).tasks
+  assert.equal(listedTasks.length, 2)
+  assert.ok(listedTasks.some(t => t.agentId === 'agent-core' && t.executorId === 'maze-batch'))
+  assert.ok(listedTasks.some(t => t.agentId === 'agent-spark' && t.executorId === 'maze-batch'))
 
   assert.equal((await send(undefined, {}, '/api/tasks?agentId=agent-spark', 'GET')).status, 400)
   assert.equal((await send(undefined, {}, '/api/tasks?executorId=maze-batch', 'GET')).status, 400)
@@ -402,7 +408,7 @@ test('corrupted runtime archive falls back to seeds without blocking /api/spark 
   assert.equal(rtGet.status, 200)
   const rtBody = JSON.parse(rtGet.text)
   assert.equal(rtBody.storageBlocked, true)
-  assert.equal(rtBody.agents.length, 6)
+  assert.equal(rtBody.agents.length, 7)
   assert.ok(!rtGet.text.includes(dir))
   assert.equal((await reqJson('/api/runtime', 'POST', {
     action: 'set_agent_capabilities', agentId: 'agent-whale', capabilities: []
@@ -415,4 +421,76 @@ test('corrupted runtime archive falls back to seeds without blocking /api/spark 
   const memGet = await reqJson('/api/memory')
   assert.equal(memGet.status, 200)
   assert.equal(JSON.parse(memGet.text).storageBlocked, false)
+})
+
+test('universal APIs (/api/skills, /api/runs, /api/engine, /api/feed) enforce security, size limits, and integrate with memory and feed', async t => {
+  const { send } = await fixture(t)
+
+  // GET /api/skills
+  const skillsRes = await send(undefined, {}, '/api/skills', 'GET')
+  assert.equal(skillsRes.status, 200)
+  assert.equal(skillsRes.headers['cache-control'], 'no-store')
+  assert.equal(skillsRes.headers['x-content-type-options'], 'nosniff')
+  const skillsBody = JSON.parse(skillsRes.text)
+  assert.equal(skillsBody.version, 1)
+  assert.deepEqual(skillsBody.skills.map(s => s.id), [
+    'skill.maze-batch',
+    'skill.memory-query',
+    'skill.engine-prompt'
+  ])
+  assert.equal((await send({}, {}, '/api/skills', 'POST')).status, 405)
+
+  // GET/POST /api/engine security & default disabled
+  const engGet = await send(undefined, {}, '/api/engine', 'GET')
+  assert.equal(engGet.status, 200)
+  assert.equal(JSON.parse(engGet.text).enabled, false)
+  assert.equal((await send(' '.repeat(8193), {}, '/api/engine', 'POST')).status, 413)
+  assert.equal((await send({ provider: 'mock', enabled: true }, {}, '/api/engine', 'POST')).status, 400)
+  assert.equal((await send({
+    provider: 'openai-compatible',
+    endpoint: 'http://evil.example.com/v1/chat/completions',
+    enabled: true
+  }, {}, '/api/engine', 'POST')).status, 400)
+
+  // /api/runs size limit & method validation
+  assert.equal((await send(' '.repeat(16385), {}, '/api/runs', 'POST')).status, 413)
+  assert.equal((await send(undefined, {}, '/api/feed', 'DELETE')).status, 405)
+
+  // Ingest memory then execute skill.memory-query via /api/runs
+  assert.equal((await send({
+    action: 'ingest', sourceId: 'source-share', kind: 'text', title: '通用底座', content: '通用底座支持参数化技能运行'
+  }, {}, '/api/memory', 'POST')).status, 200)
+
+  const queryRun = await send({
+    agentId: 'agent-core',
+    skillId: 'skill.memory-query',
+    inputs: { query: '参数化' }
+  }, {}, '/api/runs', 'POST')
+  assert.equal(queryRun.status, 200)
+  const queryBody = JSON.parse(queryRun.text)
+  assert.equal(queryBody.run.outputKind, 'markdown')
+  assert.match(queryBody.run.output, /通用底座/)
+
+  // Default disabled engine rejects skill.engine-prompt with 403
+  const engRun = await send({
+    agentId: 'agent-core',
+    skillId: 'skill.engine-prompt',
+    inputs: { prompt: '你好' }
+  }, {}, '/api/runs', 'POST')
+  assert.equal(engRun.status, 403)
+
+  // GET /api/runs returns active tasks and history
+  const runsList = await send(undefined, {}, '/api/runs?agentId=agent-core', 'GET')
+  assert.equal(runsList.status, 200)
+  const runsBody = JSON.parse(runsList.text)
+  assert.equal(runsBody.history.length, 2)
+  assert.ok(runsBody.activeTasks.some(task => task.agentId === 'agent-core'))
+
+  // GET /api/feed contains memory + run events newest first
+  const feedRes = await send(undefined, {}, '/api/feed', 'GET')
+  assert.equal(feedRes.status, 200)
+  const feedBody = JSON.parse(feedRes.text)
+  assert.equal(feedBody.storageBlocked, false)
+  assert.ok(feedBody.items.some(item => item.type === 'memory'))
+  assert.ok(feedBody.items.some(item => item.type === 'run'))
 })

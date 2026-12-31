@@ -6,12 +6,18 @@ import { once } from 'node:events'
 import { createRuntimeRegistry } from './runtime-registry.js'
 import { createExecutorRegistry, createTaskEngine } from './task-engine.js'
 import { createMemoryStore } from './memory-store.js'
+import { listSkills } from './skill-registry.js'
+import { createEngineProvider } from './engine-provider.js'
+import { createWorldFeed } from './world-feed.js'
+import { createRunEngine } from './run-engine.js'
 
 const host = '127.0.0.1'
 const SPARK_MAX_BYTES = 1024
 const TASK_MAX_BYTES = 1024
 const RUNTIME_MAX_BYTES = 8192
 const MEMORY_MAX_BYTES = 131072
+const RUNS_MAX_BYTES = 16384
+const ENGINE_MAX_BYTES = 8192
 const root = fileURLToPath(new URL('../', import.meta.url))
 const assets = {
   '/index.html': 'text/html',
@@ -141,7 +147,11 @@ function formatRuntimeSnapshot(runtimeRegistry, executors, snap = runtimeRegistr
   return { ...snap, executors: executors.list() }
 }
 
-async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory }, dist) {
+function safeFeed(worldFeed, entry) {
+  try { worldFeed?.append(entry) } catch {}
+}
+
+async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory, engineProvider, worldFeed, runEngine }, dist) {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('X-Content-Type-Options', 'nosniff')
   const reject = (status, error) => json(res, status, { error })
@@ -151,6 +161,61 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
   }
   const url = new URL(req.url, 'http://' + authority)
   const path = url.pathname
+
+  if (path === '/api/skills') {
+    if (req.method !== 'GET') return reject(405, '不支持此方法。')
+    return json(res, 200, { version: 1, skills: listSkills() })
+  }
+
+  if (path === '/api/feed') {
+    if (req.method !== 'GET') return reject(405, '不支持此方法。')
+    return json(res, 200, worldFeed.snapshot())
+  }
+
+  if (path === '/api/engine') {
+    if (req.method === 'GET') {
+      return json(res, 200, engineProvider.snapshot())
+    }
+    if (req.method !== 'POST') return reject(405, '不支持此方法。')
+    const parsed = await readJsonBody(req, authority, ENGINE_MAX_BYTES, reject)
+    if (!parsed) return
+    const result = engineProvider.configure(parsed.body)
+    if (!result.ok) {
+      return result.status === 500
+        ? json(res, 500, { error: result.error, snapshot: result.snapshot })
+        : reject(result.status, result.error)
+    }
+    safeFeed(worldFeed, {
+      type: 'engine',
+      title: result.snapshot.enabled ? '本机引擎已启用' : '本机引擎已关闭',
+      detail: `模式：${result.snapshot.provider}，日预算 ${result.snapshot.dailyLimit} 次`,
+      tone: result.snapshot.enabled ? 'success' : 'info'
+    })
+    return json(res, 200, result.snapshot)
+  }
+
+  if (path === '/api/runs') {
+    if (req.method === 'GET') {
+      const agentId = url.searchParams.get('agentId') || undefined
+      const skillId = url.searchParams.get('skillId') || undefined
+      return json(res, 200, runEngine.listRuns({ agentId, skillId }))
+    }
+    if (req.method !== 'POST') return reject(405, '不支持此方法。')
+    const parsed = await readJsonBody(req, authority, RUNS_MAX_BYTES, reject)
+    if (!parsed) return
+    const body = parsed.body
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return reject(400, '无效的运行参数。')
+    }
+    const result = await runEngine.submitRun(body)
+    if (!result.ok) {
+      if (result.run) {
+        return json(res, result.status, { error: result.error, run: result.run })
+      }
+      return reject(result.status, result.error)
+    }
+    return json(res, result.status, result.task ? { task: result.task } : { run: result.run })
+  }
 
   if (path === '/api/runtime') {
     if (req.method === 'GET') {
@@ -179,6 +244,20 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
         taskEngine.getSnapshot(result.agentId, execId)
       }
     }
+    const act = parsed.body.action
+    safeFeed(worldFeed, {
+      type: 'runtime',
+      agentId: result.agentId,
+      title: act === 'register_agent'
+        ? `涌现新成员：${body.agent.name}`
+        : act === 'retire_agent'
+          ? `退休成员：${body.agent.name}`
+          : `更新能力：${body.agent.name}`,
+      detail: act === 'set_agent_capabilities'
+        ? `当前持有 ${body.agent.capabilities.length} 项能力`
+        : `${body.agent.role}`,
+      tone: act === 'retire_agent' ? 'warn' : 'info'
+    })
     return json(res, 200, {
       ...body,
       snapshot: formatRuntimeSnapshot(runtimeRegistry, executors, body.snapshot)
@@ -234,6 +313,21 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
         ? json(res, 500, { error: result.error, snapshot: result.snapshot })
         : reject(result.status, result.error)
     }
+    const memAct = parsed.body.action
+    if (memAct === 'ingest' || memAct === 'ingest_batch' || memAct === 'correct_event' || memAct === 'set_source_auth') {
+      safeFeed(worldFeed, {
+        type: 'memory',
+        title: memAct === 'ingest'
+          ? '新增共享记忆'
+          : memAct === 'ingest_batch'
+            ? '批量同步收件箱记忆'
+            : memAct === 'correct_event'
+              ? '更正记忆事实'
+              : (parsed.body.authorized ? '恢复记忆来源授权' : '撤销记忆来源授权'),
+        detail: memAct === 'set_source_auth' ? String(parsed.body.sourceId ?? '') : '',
+        tone: memAct === 'set_source_auth' && !parsed.body.authorized ? 'warn' : 'info'
+      })
+    }
     return json(res, 200, result.body)
   }
 
@@ -270,7 +364,13 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
 }
 
 export async function startStudio({
-  port = 5174, directory = join(root, '.local'), dist = join(root, 'dist')
+  port = 5174,
+  directory = join(root, '.local'),
+  dist = join(root, 'dist'),
+  allowMockEngine = false,
+  mockEngineExecute,
+  engineFetchImpl,
+  engineSpawnImpl
 } = {}) {
   let ctx
   const server = createServer((req, res) => {
@@ -282,12 +382,32 @@ export async function startStudio({
   server.listen({ host, port, exclusive: true })
   await once(server, 'listening')
   const boundPort = server.address().port
-  const runtimeRegistry = createRuntimeRegistry({ file: join(directory, 'runtime-' + boundPort + '.json') })
+  const runtimeRegistry = createRuntimeRegistry({
+    file: join(directory, 'runtime-' + boundPort + '.json'),
+    includeCore: true,
+    includeSkills: true
+  })
   const executors = createExecutorRegistry()
   const taskEngine = createTaskEngine({ directory, port: boundPort, registry: runtimeRegistry, executors })
   taskEngine.restoreAll()
   const memory = createMemoryStore({ file: join(directory, 'memory-' + boundPort + '.json') })
-  ctx = { runtimeRegistry, executors, taskEngine, memory }
+  const engineProvider = createEngineProvider({
+    file: join(directory, 'engine-' + boundPort + '.json'),
+    allowMock: allowMockEngine,
+    mockExecute: mockEngineExecute,
+    fetchImpl: engineFetchImpl,
+    spawnImpl: engineSpawnImpl
+  })
+  const worldFeed = createWorldFeed({ file: join(directory, 'feed-' + boundPort + '.json') })
+  const runEngine = createRunEngine({
+    file: join(directory, 'runs-' + boundPort + '.json'),
+    registry: runtimeRegistry,
+    taskEngine,
+    memoryStore: memory,
+    engineProvider,
+    feed: worldFeed
+  })
+  ctx = { runtimeRegistry, executors, taskEngine, memory, engineProvider, worldFeed, runEngine }
   return {
     address: () => server.address(),
     close() {

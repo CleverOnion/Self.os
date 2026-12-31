@@ -38,6 +38,30 @@ export const CAPABILITY_CATALOG = deepFreeze([
   }
 ])
 
+export const EXTENDED_CAPABILITY_CATALOG = deepFreeze([
+  ...CAPABILITY_CATALOG,
+  {
+    id: 'skill.memory-query',
+    kind: 'skill',
+    skillId: 'skill.memory-query',
+    label: '记忆检索摘要',
+    shortLabel: '检索',
+    description: '按关键词确定性检索本地共享记忆库并生成 Markdown 摘要。'
+  },
+  {
+    id: 'skill.engine-prompt',
+    kind: 'skill',
+    skillId: 'skill.engine-prompt',
+    label: '本地引擎推理',
+    shortLabel: '推理',
+    description: '调用受预算与白名单管控的本机推理引擎完成分析或起草。'
+  }
+])
+
+export const CORE_CAPABILITIES = deepFreeze(
+  EXTENDED_CAPABILITY_CATALOG.map(item => item.id)
+)
+
 export const SEED_CAPABILITIES = deepFreeze({
   'agent-yaya': ['memory.intake'],
   'agent-pudding': ['memory.curate'],
@@ -48,17 +72,20 @@ export const SEED_CAPABILITIES = deepFreeze({
 })
 
 const CATALOG_INDEX = new Map(CAPABILITY_CATALOG.map((item, idx) => [item.id, idx]))
+const EXTENDED_INDEX = new Map(EXTENDED_CAPABILITY_CATALOG.map((item, idx) => [item.id, idx]))
 
 export function isValidId(id) {
   return typeof id === 'string' && ID_PATTERN.test(id)
 }
 
-export function listCapabilities() {
-  return CAPABILITY_CATALOG.map(item => ({ ...item }))
+export function listCapabilities({ includeSkills = false } = {}) {
+  const source = includeSkills ? EXTENDED_CAPABILITY_CATALOG : CAPABILITY_CATALOG
+  return source.map(item => ({ ...item }))
 }
 
-export function isValidCapability(id) {
-  return typeof id === 'string' && CATALOG_INDEX.has(id)
+export function isValidCapability(id, { includeSkills = false } = {}) {
+  const index = includeSkills ? EXTENDED_INDEX : CATALOG_INDEX
+  return typeof id === 'string' && index.has(id)
 }
 
 export function parseTaskCapability(id) {
@@ -68,14 +95,15 @@ export function parseTaskCapability(id) {
   return { executorId }
 }
 
-export function normalizeCapabilities(list) {
+export function normalizeCapabilities(list, { includeSkills = false } = {}) {
   if (!Array.isArray(list)) {
     return { ok: false, error: '能力列表必须是数组。' }
   }
+  const index = includeSkills ? EXTENDED_INDEX : CATALOG_INDEX
   const seen = new Set()
   const items = []
   for (const raw of list) {
-    if (typeof raw !== 'string' || !isValidCapability(raw)) {
+    if (typeof raw !== 'string' || !isValidCapability(raw, { includeSkills })) {
       return { ok: false, error: '包含未授权或未知的能力标识。' }
     }
     if (seen.has(raw)) {
@@ -84,7 +112,7 @@ export function normalizeCapabilities(list) {
     seen.add(raw)
     items.push(raw)
   }
-  items.sort((a, b) => CATALOG_INDEX.get(a) - CATALOG_INDEX.get(b))
+  items.sort((a, b) => index.get(a) - index.get(b))
   return { ok: true, capabilities: items }
 }
 
