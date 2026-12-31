@@ -118,7 +118,12 @@ Orca 派发独立 Reviewer（只读审查 + 复跑验证）
 
 ## 当前规划器交接快照
 
-- 2026-12-31 主会话由 Antigravity `gemini-4-neon` 推进（Codex 额度已恢复，可随时反向接手）；Developer 为 `gemini-helium` Medium，独立 Reviewer 为 `gemini-4-neon` Medium。
-- **Phase 2（`a4fb30d`）、Phase 3（`915bdc4`）、D10 通用能力协议（`b2fd386`）与 D11 / U0 通用底座（`21a78a2`）** 均已验收并推送至 `origin/main`（214/214 全绿）。
-- **D12 终极思想对齐 + D13 完整 12 步工程路线已全部留迹落盘**：新增顶层宪章 [VISION.md](VISION.md)，更新 `DECISIONS.md`（D12 + D13）、`PRODUCT.md`、`ARCHITECTURE.md`、`ROADMAP.md`（细化 12 步咬合里程碑 `E1.1~E4.2` 与四项工程决策：严格因果顺序、OpenAI 兼容热插拔模型池首发、双阶层级三 3D 造物与三关熔断、通用只读现实营养连接器）、`STATUS.md`、`AGENTS.md`、`CLAUDE.md` 与 `README.md`。
-- 下一步：等待用户确认是否将 D12/D13 宪章与 12 步路线图留迹推送至 `origin/main`，并正式打响 **`E1.1 · 可热插拔 OpenAI 兼容多模型池与微内核预算账本`** 的设计规格与实施。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
+- 2026-12-31 主会话由 Antigravity `gemini-4-neon` 推进；Codex 子会话额度在 `E1.1-01` R2 阶段达上限（预计 `2026-12-31T11:37:48Z` 重置，届时可恢复使用 Codex Medium），当前按 D09 备用协议由 `gemini-helium` Medium 担任 Developer、`gemini-4-neon` Medium 担任独立 Reviewer。
+- **Phase 2（`a4fb30d`）、Phase 3（`915bdc4`）、D10 通用能力协议（`b2fd386`）与 D11 / U0 通用底座（`21a78a2`）** 均已验收并推送至 `origin/main`。
+- **D12 终极思想对齐 + D13 完整 12 步工程路线 + 三道实弹生死门**（`067b66e`、`209a0e6`、`aa50f5a`、`e3f3163`）已全部落盘本地 `main`。
+- **E1.1 · 可热插拔 OpenAI 兼容多模型池与微内核预算账本（E1.1-00 ~ E1.1-03）已全部验收并快进合入本地 `main`**（尚未推送 `origin/main`）：
+  - `E1.1-00`（`395ac1a`）：Codex Medium 独立设计审查闭环 4 项 P0 与 7 项 P1；
+  - `E1.1-01`（`930456a`）：新增 `src/safe-http.js` 与 `tests/model-pool.test.js`，升级 `engine-provider.js`/`studio-server.js`/`run-engine.js`，经 Codex Medium R1/R2 与 Gemini Neon R3 三轮对抗审查 `APPROVED`（239/239）；
+  - `E1.1-02`（`5618760`）：升级 `universal-host.js` 与 `main.css` 为「授权与模型池」热插拔界面，经 Gemini Neon R1/R2 独立复审 `APPROVED`（246/246）；
+  - `E1.1-03`：真实进程（含本地 Mock OpenAI 桩与服务重启恢复、v1 零改字节迁移、302/自端口 SSRF 拦截、401 脱敏与全链路零泄密）+ 隔离浏览器桌面与 `390×844` 夜间模式实测全过，控制台零错误。
+- 下一步：等待主人实弹体验 E1.1 模型池、确认是否将 D12/D13/E1.1 推送至 `origin/main`，并启动 **`E1.2 · 自然对话共创与自主工具闭环`**。开始前运行 `git status -sb` 和 `orca orchestration worker-list --environment local`，保留本地技能文件 `.agents/skills/{prd,ralph}/`。
