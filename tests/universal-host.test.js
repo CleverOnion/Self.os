@@ -913,3 +913,658 @@ test('中枢授权与引擎 Tab 含数据来源授权引导按钮并可切回记
   host.dispose()
 })
 
+// ==================== E1.1-02: 模型池热插拔前端测试 ====================
+
+function makeV2Snapshot(overrides = {}) {
+  const slots = overrides.slots ?? [
+    {
+      id: 'slot-alpha',
+      name: 'Alpha 轻量',
+      protocol: 'openai-compatible',
+      baseUrl: 'https://api.alpha.example/v1',
+      endpoint: 'https://api.alpha.example/v1/chat/completions',
+      model: 'alpha-mini',
+      cliCommand: '',
+      enabled: true,
+      dailyLimit: 30,
+      usedToday: 4,
+      timeoutMs: 25000,
+      hasApiKey: true,
+      keyFingerprint: '...abcd',
+      lastTest: null,
+      createdAt: '2026-12-31T08:00:00.000Z',
+      updatedAt: '2026-12-31T08:00:00.000Z'
+    },
+    {
+      id: 'slot-cli',
+      name: '本地 CLI',
+      protocol: 'local-cli',
+      baseUrl: '',
+      endpoint: '',
+      model: 'codex',
+      cliCommand: 'codex',
+      enabled: true,
+      dailyLimit: 10,
+      usedToday: 1,
+      timeoutMs: 30000,
+      hasApiKey: false,
+      keyFingerprint: '',
+      lastTest: null,
+      createdAt: '2026-12-31T08:00:00.000Z',
+      updatedAt: '2026-12-31T08:00:00.000Z'
+    }
+  ]
+  const globalDailyLimit = overrides.globalDailyLimit ?? 50
+  const globalUsedToday = overrides.globalUsedToday ?? 5
+  const usageDate = overrides.usageDate ?? '2026-12-31'
+  return {
+    version: 2,
+    revision: overrides.revision ?? 1,
+    storageBlocked: Boolean(overrides.storageBlocked),
+    error: overrides.error ?? null,
+    enabled: overrides.enabled ?? true,
+    provider: 'none',
+    model: '',
+    endpoint: '',
+    cliCommand: '',
+    timeoutMs: 30000,
+    hasApiKey: false,
+    envApiKeyPresent: false,
+    dailyLimit: 20,
+    usedToday: 0,
+    ledger: { globalDailyLimit, globalUsedToday, usageDate, timezone: 'local' },
+    globalDailyLimit,
+    globalUsedToday,
+    usageDate,
+    timezone: 'local',
+    routes: overrides.routes ?? {
+      defaultSlotId: 'slot-alpha',
+      microSlotId: null,
+      macroSlotId: null,
+      agentSlotMap: {}
+    },
+    slots,
+    audit: overrides.audit ?? []
+  }
+}
+
+test('E1.1-02 模型池 CRUD：新增、编辑留空保密钥、清除密钥、热启停与删除', async () => {
+  const doc = createFakeDocument()
+  const posts = []
+  let snap = makeV2Snapshot({ slots: [], routes: { defaultSlotId: null, microSlotId: null, macroSlotId: null, agentSlotMap: {} }, globalUsedToday: 0 })
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async (url, opts = {}) => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine' && (!opts.method || opts.method === 'GET')) return mockRes(200, snap)
+      if (url === '/api/engine' && opts.method === 'POST') {
+        const body = JSON.parse(opts.body)
+        posts.push(body)
+        if (body.action === 'upsert_slot') {
+          const id = body.id || 'slot-new1'
+          const existing = snap.slots.find(s => s.id === id)
+          const nextHasKey = body.clearApiKey ? false : (body.apiKey ? true : Boolean(existing?.hasApiKey))
+          const slot = {
+            id,
+            name: body.name,
+            protocol: body.protocol || 'openai-compatible',
+            baseUrl: body.baseUrl,
+            endpoint: `${body.baseUrl.replace(/\/$/, '')}/chat/completions`,
+            model: body.model,
+            cliCommand: '',
+            enabled: Boolean(body.enabled),
+            dailyLimit: body.dailyLimit,
+            usedToday: existing?.usedToday ?? 0,
+            timeoutMs: body.timeoutMs,
+            hasApiKey: nextHasKey,
+            keyFingerprint: nextHasKey ? '...9876' : '',
+            lastTest: null,
+            createdAt: '2026-12-31T08:00:00.000Z',
+            updatedAt: '2026-12-31T08:01:00.000Z'
+          }
+          snap = makeV2Snapshot({
+            ...snap,
+            revision: snap.revision + 1,
+            slots: existing ? snap.slots.map(s => (s.id === id ? slot : s)) : [...snap.slots, slot]
+          })
+          return mockRes(200, { ok: true, slot, snapshot: snap })
+        }
+        if (body.action === 'toggle_slot') {
+          const slot = { ...snap.slots.find(s => s.id === body.slotId), enabled: body.enabled }
+          snap = makeV2Snapshot({
+            ...snap,
+            revision: snap.revision + 1,
+            slots: snap.slots.map(s => (s.id === body.slotId ? slot : s))
+          })
+          return mockRes(200, { ok: true, slot, snapshot: snap })
+        }
+        if (body.action === 'delete_slot') {
+          snap = makeV2Snapshot({
+            ...snap,
+            revision: snap.revision + 1,
+            slots: snap.slots.filter(s => s.id !== body.slotId)
+          })
+          return mockRes(200, { ok: true, snapshot: snap })
+        }
+        if (body.action === 'set_global_budget') {
+          snap = makeV2Snapshot({
+            ...snap,
+            revision: snap.revision + 1,
+            enabled: body.enabled ?? snap.enabled,
+            globalDailyLimit: body.globalDailyLimit ?? snap.globalDailyLimit
+          })
+          return mockRes(200, { ok: true, snapshot: snap })
+        }
+      }
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  await flush()
+
+  // Empty state copy
+  assert.match(container.textContent, /尚未配置模型槽位/)
+  assert.match(container.textContent, /今日已用 0 \/ 50（按本机自然日重置）/)
+  assert.match(container.textContent, /未配置密钥/)
+
+  // Create new slot
+  const slotForm = container.querySelector('[data-model-slot-form]')
+  assert.ok(slotForm)
+  container.querySelector('[data-slot-field="name"]').value = 'DeepSeek 主力'
+  container.querySelector('[data-slot-field="baseUrl"]').value = 'https://api.deepseek.com/v1'
+  container.querySelector('[data-slot-field="model"]').value = 'deepseek-chat'
+  const keyInput = container.querySelector('[data-slot-field="apiKey"]')
+  assert.equal(keyInput.type, 'password')
+  keyInput.value = 'sk-secret-9876'
+  container.querySelector('[data-slot-field="dailyLimit"]').value = '40'
+  container.querySelector('[data-slot-field="timeoutMs"]').value = '20000'
+  container.querySelector('[data-slot-field="enabled"]').checked = true
+  await slotForm.dispatch('submit')
+  await flush()
+
+  assert.equal(posts[0].action, 'upsert_slot')
+  assert.equal('id' in posts[0], false)
+  assert.equal(posts[0].protocol, 'openai-compatible')
+  assert.equal(posts[0].apiKey, 'sk-secret-9876')
+  assert.equal(container.querySelector('[data-slot-field="apiKey"]').value, '')
+  assert.ok(container.querySelector('[data-slot-card="slot-new1"]'))
+  assert.match(container.textContent, /已存 \(\.\.\.9876\)/)
+  assert.match(container.textContent, /已配置密钥/)
+
+  // Edit slot with EMPTY password -> must NOT send apiKey field
+  await container.querySelector('[data-slot-edit="slot-new1"]').dispatch('click')
+  assert.ok(container.querySelector('[data-slot-cancel-edit]'))
+  assert.equal(container.querySelector('[data-slot-field="name"]').value, 'DeepSeek 主力')
+  assert.equal(container.querySelector('[data-slot-field="apiKey"]').value, '')
+  container.querySelector('[data-slot-field="name"]').value = 'DeepSeek 改名'
+  await container.querySelector('[data-model-slot-form]').dispatch('submit')
+  await flush()
+
+  const editPost = posts.at(-1)
+  assert.equal(editPost.action, 'upsert_slot')
+  assert.equal(editPost.id, 'slot-new1')
+  assert.equal(editPost.name, 'DeepSeek 改名')
+  assert.equal('apiKey' in editPost, false)
+  assert.equal('clearApiKey' in editPost, false)
+
+  // Edit slot and check clearApiKey -> sends clearApiKey: true
+  await container.querySelector('[data-slot-edit="slot-new1"]').dispatch('click')
+  container.querySelector('[data-slot-field="clearApiKey"]').checked = true
+  await container.querySelector('[data-model-slot-form]').dispatch('submit')
+  await flush()
+  assert.equal(posts.at(-1).clearApiKey, true)
+  assert.match(container.textContent, /未存密钥/)
+
+  // Toggle slot
+  await container.querySelector('[data-slot-toggle="slot-new1"]').dispatch('click')
+  await flush()
+  assert.deepEqual(posts.at(-1), { action: 'toggle_slot', slotId: 'slot-new1', enabled: false })
+
+  // Global budget update
+  container.querySelector('[data-pool-global-limit]').value = '120'
+  container.querySelector('[data-pool-global-enabled]').checked = true
+  await container.querySelector('[data-pool-global-form]').dispatch('submit')
+  await flush()
+  assert.deepEqual(posts.at(-1), { action: 'set_global_budget', enabled: true, globalDailyLimit: 120 })
+  assert.match(container.textContent, /今日已用 0 \/ 120（按本机自然日重置）/)
+
+  // Delete slot
+  await container.querySelector('[data-slot-delete="slot-new1"]').dispatch('click')
+  await flush()
+  assert.deepEqual(posts.at(-1), { action: 'delete_slot', slotId: 'slot-new1' })
+  assert.equal(container.querySelector('[data-slot-card="slot-new1"]'), null)
+
+  host.dispose()
+})
+
+test('E1.1-02 热切分层路由、连通测试成功与 401 失败仍刷新账本、CLI 禁用自动探活', async () => {
+  const doc = createFakeDocument()
+  const posts = []
+  let snap = makeV2Snapshot()
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async (url, opts = {}) => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine' && (!opts.method || opts.method === 'GET')) return mockRes(200, snap)
+      if (url === '/api/engine' && opts.method === 'POST') {
+        const body = JSON.parse(opts.body)
+        posts.push(body)
+        if (body.action === 'set_routes') {
+          snap = makeV2Snapshot({
+            ...snap,
+            revision: snap.revision + 1,
+            routes: {
+              ...snap.routes,
+              ...(Object.hasOwn(body, 'defaultSlotId') ? { defaultSlotId: body.defaultSlotId || null } : {}),
+              ...(Object.hasOwn(body, 'microSlotId') ? { microSlotId: body.microSlotId || null } : {}),
+              ...(Object.hasOwn(body, 'macroSlotId') ? { macroSlotId: body.macroSlotId || null } : {})
+            }
+          })
+          return mockRes(200, { ok: true, snapshot: snap })
+        }
+        if (body.action === 'test_slot') {
+          const isFail = posts.filter(p => p.action === 'test_slot').length === 2
+          const test = isFail
+            ? { seq: snap.revision + 1, at: '2026-12-31T08:05:00.000Z', ok: false, status: 401, latencyMs: 38, message: '鉴权失败（401）' }
+            : { seq: snap.revision + 1, at: '2026-12-31T08:04:00.000Z', ok: true, status: 200, latencyMs: 42, message: '连通成功' }
+          snap = makeV2Snapshot({
+            ...snap,
+            revision: snap.revision + 1,
+            globalUsedToday: snap.globalUsedToday + 1,
+            slots: snap.slots.map(s => s.id === body.slotId ? { ...s, usedToday: s.usedToday + 1, lastTest: test } : s)
+          })
+          return mockRes(200, { ok: true, test, snapshot: snap })
+        }
+      }
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  await flush()
+
+  // CLI slot test button is disabled
+  const cliTestBtn = container.querySelector('[data-slot-test="slot-cli"]')
+  assert.ok(cliTestBtn)
+  assert.equal(cliTestBtn.disabled, true)
+
+  // Hot-switch micro/macro routes
+  const microSelect = container.querySelector('[data-route-select="micro"]')
+  microSelect.value = 'slot-alpha'
+  await microSelect.dispatch('change')
+  await flush()
+  assert.deepEqual(posts.at(-1), { action: 'set_routes', microSlotId: 'slot-alpha' })
+
+  // Test slot: success updates latency & ledger
+  await container.querySelector('[data-slot-test="slot-alpha"]').dispatch('click')
+  await flush()
+  assert.match(container.textContent, /连通成功 · 42ms/)
+  assert.match(container.textContent, /今日已用 6 \/ 50（按本机自然日重置）/)
+
+  // Test slot: upstream 401 (HTTP 200 ok:true test.ok:false) STILL updates ledger & lastTest
+  await container.querySelector('[data-slot-test="slot-alpha"]').dispatch('click')
+  await flush()
+  assert.match(container.textContent, /鉴权失败（401） · 38ms/)
+  assert.match(container.textContent, /今日已用 7 \/ 50（按本机自然日重置）/)
+
+  host.dispose()
+})
+
+test('E1.1-02 乱序 GET 响应丢弃不回退（P1-6）与编辑草稿期间切路由保草稿及密码框焦点', async () => {
+  const doc = createFakeDocument()
+  let resolveSlowGet
+  let getCount = 0
+  const freshSnap = makeV2Snapshot({ revision: 5, globalUsedToday: 9, globalDailyLimit: 50 })
+  const staleSnap = makeV2Snapshot({ revision: 2, globalUsedToday: 1, globalDailyLimit: 20 })
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async (url, opts = {}) => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine' && (!opts.method || opts.method === 'GET')) {
+        getCount++
+        if (getCount === 1) {
+          return new Promise(resolve => { resolveSlowGet = () => resolve(mockRes(200, staleSnap)) })
+        }
+        return mockRes(200, freshSnap)
+      }
+      if (url === '/api/engine' && opts.method === 'POST') {
+        const body = JSON.parse(opts.body)
+        if (body.action === 'set_routes') {
+          return mockRes(200, {
+            ok: true,
+            snapshot: makeV2Snapshot({
+              ...freshSnap,
+              revision: 6,
+              routes: { ...freshSnap.routes, macroSlotId: body.macroSlotId || null }
+            })
+          })
+        }
+      }
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  // Trigger first slow GET (rev 2), then switch tab away & back to trigger newer GET (rev 5)
+  await flush()
+  await container.querySelector('[data-hub-tab="feed"]').dispatch('click')
+  await container.querySelector('[data-hub-tab="engine"]').dispatch('click')
+  await flush()
+  assert.match(container.textContent, /今日已用 9 \/ 50（按本机自然日重置）/)
+
+  // Now user types draft + apiKey in slot form and simulates focus inside form
+  const slotFormBefore = container.querySelector('[data-model-slot-form]')
+  const nameInputBefore = container.querySelector('[data-slot-field="name"]')
+  const keyInputBefore = container.querySelector('[data-slot-field="apiKey"]')
+  nameInputBefore.value = '未提交草稿名称'
+  await nameInputBefore.dispatch('input')
+  keyInputBefore.value = 'sk-in-dom-only'
+  doc.activeElement = nameInputBefore
+
+  // Trigger route change while editing draft
+  const macroSelect = container.querySelector('[data-route-select="macro"]')
+  macroSelect.value = 'slot-alpha'
+  await macroSelect.dispatch('change')
+  await flush()
+
+  // Form node, draft text, password DOM value, and focus target MUST be preserved!
+  assert.equal(container.querySelector('[data-model-slot-form]'), slotFormBefore)
+  assert.equal(container.querySelector('[data-slot-field="name"]'), nameInputBefore)
+  assert.equal(nameInputBefore.value, '未提交草稿名称')
+  assert.equal(keyInputBefore.value, 'sk-in-dom-only')
+  assert.equal(doc.activeElement, nameInputBefore)
+
+  // Now resolve the slow stale GET (rev 2) -> MUST be ignored, never roll back!
+  resolveSlowGet()
+  await flush()
+  assert.match(container.textContent, /今日已用 9 \/ 50（按本机自然日重置）/)
+  assert.equal(container.querySelector('[data-slot-field="name"]').value, '未提交草稿名称')
+
+  host.dispose()
+})
+
+test('E1.1-02 storageBlocked 禁写与脱敏审计 XSS 纯文本防护', async () => {
+  const doc = createFakeDocument()
+  const xss = '<img src=x onerror=alert(1)>'
+  const blockedSnap = makeV2Snapshot({
+    storageBlocked: true,
+    error: `引擎配置校验失败 ${xss}`,
+    slots: [
+      {
+        id: 'slot-xss',
+        name: `恶意槽 ${xss}`,
+        protocol: 'openai-compatible',
+        baseUrl: 'https://api.example.com/v1',
+        endpoint: 'https://api.example.com/v1/chat/completions',
+        model: `model-${xss}`,
+        cliCommand: '',
+        enabled: true,
+        dailyLimit: 20,
+        usedToday: 2,
+        timeoutMs: 30000,
+        hasApiKey: true,
+        keyFingerprint: '...1234',
+        lastTest: null,
+        createdAt: '2026-12-31T08:00:00.000Z',
+        updatedAt: '2026-12-31T08:00:00.000Z'
+      }
+    ],
+    audit: [
+      {
+        id: 'aud-1',
+        at: '2026-12-31T09:00:00.000Z',
+        agentId: 'agent-core',
+        skillId: 'skill.engine-prompt',
+        provider: 'openai-compatible',
+        model: `gpt-${xss}`,
+        slotId: 'slot-xss',
+        slotName: `槽位 ${xss}`,
+        tier: 'macro',
+        status: 200,
+        ok: true,
+        durationMs: 88,
+        promptChars: 12,
+        outputChars: 34
+      }
+    ]
+  })
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async url => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine') return mockRes(200, blockedSnap)
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  await flush()
+
+  // Storage blocked disables write controls & displays error
+  assert.equal(container.querySelector('[data-pool-global-enabled]').disabled, true)
+  assert.equal(container.querySelector('[data-route-select="default"]').disabled, true)
+  assert.equal(container.querySelector('[data-slot-toggle="slot-xss"]').disabled, true)
+  assert.equal(container.querySelector('[data-slot-delete="slot-xss"]').disabled, true)
+  assert.equal(container.querySelector('[data-slot-test="slot-xss"]').disabled, true)
+  assert.equal(container.querySelector('[data-slot-field="name"]').disabled, true)
+  assert.match(container.textContent, /引擎配置校验失败/)
+
+  // Audit displays slotName and tier label as plain text, zero img tags
+  assert.match(container.textContent, /宏观/)
+  assert.ok(container.textContent.includes(xss))
+  assert.equal(container.querySelector('img'), null)
+
+  host.dispose()
+})
+
+test('E1.1-02 回归：持久化 legacyForm 实时按最新 storageBlocked 阻止与放行提交（无陈旧闭包）', async () => {
+  const doc = createFakeDocument()
+  let postCount = 0
+  let snap = makeV2Snapshot({ revision: 1, storageBlocked: false, error: null })
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async (url, opts = {}) => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine' && (!opts.method || opts.method === 'GET')) return mockRes(200, snap)
+      if (url === '/api/engine' && opts.method === 'POST') {
+        postCount++
+        return mockRes(200, { ...snap, revision: snap.revision + 1 })
+      }
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  await flush()
+
+  // Initially not blocked
+  const legacyForm = container.querySelector('[data-engine-form]')
+  assert.ok(legacyForm)
+
+  // Now server transitions to storageBlocked: true
+  snap = makeV2Snapshot({ revision: 2, storageBlocked: true, error: '存储受保护' })
+  await container.querySelector('[data-hub-tab="feed"]').dispatch('click')
+  await container.querySelector('[data-hub-tab="engine"]').dispatch('click')
+  await flush()
+  assert.equal(container.querySelector('[data-engine-form]'), legacyForm)
+  await legacyForm.dispatch('submit')
+  await flush()
+  assert.equal(postCount, 0)
+
+  // Now server recovers to storageBlocked: false
+  snap = makeV2Snapshot({ revision: 3, storageBlocked: false, error: null })
+  await container.querySelector('[data-hub-tab="feed"]').dispatch('click')
+  await container.querySelector('[data-hub-tab="engine"]').dispatch('click')
+  await flush()
+  await legacyForm.dispatch('submit')
+  await flush()
+  assert.equal(postCount, 1)
+
+  host.dispose()
+})
+
+test('E1.1-02 回归：编辑无密钥槽位期间后台更新为 hasApiKey=true 后勾选清除密钥仍发送 clearApiKey', async () => {
+  const doc = createFakeDocument()
+  const posts = []
+  let snap = makeV2Snapshot({
+    revision: 1,
+    slots: [
+      {
+        id: 'slot-nokey',
+        name: '待配密钥槽',
+        protocol: 'openai-compatible',
+        baseUrl: 'https://api.example.com/v1',
+        endpoint: 'https://api.example.com/v1/chat/completions',
+        model: 'gpt-4o-mini',
+        cliCommand: '',
+        enabled: true,
+        dailyLimit: 20,
+        usedToday: 0,
+        timeoutMs: 30000,
+        hasApiKey: false,
+        keyFingerprint: '',
+        lastTest: null,
+        createdAt: '2026-12-31T08:00:00.000Z',
+        updatedAt: '2026-12-31T08:00:00.000Z'
+      }
+    ]
+  })
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async (url, opts = {}) => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine' && (!opts.method || opts.method === 'GET')) return mockRes(200, snap)
+      if (url === '/api/engine' && opts.method === 'POST') {
+        const body = JSON.parse(opts.body)
+        posts.push(body)
+        if (body.action === 'upsert_slot') {
+          snap = makeV2Snapshot({ ...snap, revision: snap.revision + 1 })
+          return mockRes(200, { ok: true, slot: snap.slots[0], snapshot: snap })
+        }
+      }
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  await flush()
+
+  // Enter edit mode while hasApiKey is false -> clearApiKey row is hidden
+  await container.querySelector('[data-slot-edit="slot-nokey"]').dispatch('click')
+  const slotForm = container.querySelector('[data-model-slot-form]')
+  const clearCheck = container.querySelector('[data-slot-field="clearApiKey"]')
+  assert.ok(clearCheck.parentNode.hidden)
+
+  // Background refresh updates the slot to hasApiKey: true -> row becomes visible
+  snap = makeV2Snapshot({
+    revision: 2,
+    slots: [{ ...snap.slots[0], hasApiKey: true, keyFingerprint: '...7777' }]
+  })
+  await container.querySelector('[data-hub-tab="feed"]').dispatch('click')
+  await container.querySelector('[data-hub-tab="engine"]').dispatch('click')
+  await flush()
+
+  assert.equal(container.querySelector('[data-model-slot-form]'), slotForm)
+  assert.equal(clearCheck.parentNode.hidden, false)
+  clearCheck.checked = true
+  await clearCheck.dispatch('change')
+  await slotForm.dispatch('submit')
+  await flush()
+
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].clearApiKey, true)
+
+  host.dispose()
+})
+
+test('E1.1-02 回归：全局日预算 max=500、改址 400 保草稿与密码框、写请求期间槽位输入框保持可编辑', async () => {
+  const doc = createFakeDocument()
+  let resolveSlowTest
+  const snap = makeV2Snapshot({ revision: 1 })
+
+  const host = createUniversalHost({
+    enabled: true,
+    doc,
+    fetch: async (url, opts = {}) => {
+      if (url === '/api/skills') return mockRes(200, { version: 1, skills: SAMPLE_SKILLS })
+      if (url === '/api/engine' && (!opts.method || opts.method === 'GET')) return mockRes(200, snap)
+      if (url === '/api/engine' && opts.method === 'POST') {
+        const body = JSON.parse(opts.body)
+        if (body.action === 'test_slot') {
+          return new Promise(resolve => {
+            resolveSlowTest = () => resolve(mockRes(200, {
+              ok: true,
+              test: { seq: 2, at: '2026-12-31T08:05:00.000Z', ok: true, status: 200, latencyMs: 55, message: '连通成功' },
+              snapshot: makeV2Snapshot({ revision: 2, globalUsedToday: 6 })
+            }))
+          })
+        }
+        if (body.action === 'upsert_slot') {
+          return mockRes(400, { error: '变更密钥目的地请重新填写或清除密钥。' })
+        }
+      }
+      return mockRes(404, {})
+    }
+  })
+
+  host.start()
+  const container = doc.createElement('div')
+  host.mountHubCenter(container, 'engine')
+  await flush()
+
+  // Global daily limit max matches backend (500)
+  const globalLimit = container.querySelector('[data-pool-global-limit]')
+  assert.equal(globalLimit.getAttribute('max'), '500')
+
+  // During slow test_slot write, slot form inputs MUST remain enabled (prevent blur in real browsers)
+  const slotNameInput = container.querySelector('[data-slot-field="name"]')
+  const testPromise = container.querySelector('[data-slot-test="slot-alpha"]').dispatch('click')
+  await flush()
+  assert.equal(slotNameInput.disabled, false)
+  assert.equal(container.querySelector('[data-slot-field="baseUrl"]').disabled, false)
+  assert.equal(container.querySelector('[data-slot-field="apiKey"]').disabled, false)
+  resolveSlowTest()
+  await testPromise
+  await flush()
+
+  // Edit existing keyed slot, change baseUrl without re-entering key -> 400 keeps draft & password
+  await container.querySelector('[data-slot-edit="slot-alpha"]').dispatch('click')
+  const baseUrlInput = container.querySelector('[data-slot-field="baseUrl"]')
+  const keyInput = container.querySelector('[data-slot-field="apiKey"]')
+  baseUrlInput.value = 'https://other.example/v1'
+  keyInput.value = 'sk-draft-keep'
+  await container.querySelector('[data-model-slot-form]').dispatch('submit')
+  await flush()
+
+  assert.match(container.textContent, /变更密钥目的地请重新填写或清除密钥/)
+  assert.equal(container.querySelector('[data-slot-field="baseUrl"]').value, 'https://other.example/v1')
+  assert.equal(container.querySelector('[data-slot-field="apiKey"]').value, 'sk-draft-keep')
+
+  host.dispose()
+})
+
