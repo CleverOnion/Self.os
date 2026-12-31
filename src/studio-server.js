@@ -179,7 +179,19 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
     if (req.method !== 'POST') return reject(405, '不支持此方法。')
     const parsed = await readJsonBody(req, authority, ENGINE_MAX_BYTES, reject)
     if (!parsed) return
-    const result = engineProvider.configure(parsed.body)
+    if (!parsed.body || typeof parsed.body !== 'object' || Array.isArray(parsed.body)) return reject(400, '无效引擎请求。')
+    const legacy = !Object.hasOwn(parsed.body, 'action')
+    const { action, ...payload } = parsed.body
+    const actions = {
+      upsert_slot: engineProvider.upsertSlot,
+      delete_slot: engineProvider.deleteSlot,
+      toggle_slot: engineProvider.toggleSlot,
+      set_routes: engineProvider.setRoutes,
+      set_global_budget: engineProvider.setGlobalBudget,
+      test_slot: engineProvider.testSlot
+    }
+    if (!legacy && (typeof action !== 'string' || !Object.hasOwn(actions, action))) return reject(400, '未知引擎操作。')
+    const result = legacy ? engineProvider.configure(payload) : await actions[action](payload)
     if (!result.ok) {
       return result.status === 500
         ? json(res, 500, { error: result.error, snapshot: result.snapshot })
@@ -187,11 +199,12 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
     }
     safeFeed(worldFeed, {
       type: 'engine',
-      title: result.snapshot.enabled ? '本机引擎已启用' : '本机引擎已关闭',
-      detail: `模式：${result.snapshot.provider}，日预算 ${result.snapshot.dailyLimit} 次`,
-      tone: result.snapshot.enabled ? 'success' : 'info'
+      title: result.test ? '模型连通测试' : '引擎配置已更新',
+      detail: engineProvider.sanitizeText([action || 'configure', result.slot?.name, result.test?.message].filter(Boolean).join(' · ')),
+      tone: result.test?.ok === false ? 'warn' : 'info'
     })
-    return json(res, 200, result.snapshot)
+    const { status, ...response } = result
+    return json(res, 200, legacy ? result.snapshot : response)
   }
 
   if (path === '/api/runs') {
@@ -210,7 +223,7 @@ async function handle(req, res, { runtimeRegistry, executors, taskEngine, memory
     const result = await runEngine.submitRun(body)
     if (!result.ok) {
       if (result.run) {
-        return json(res, result.status, { error: result.error, run: result.run })
+        return json(res, result.status, { error: result.error, run: result.run, engineSnapshot: result.engineSnapshot })
       }
       return reject(result.status, result.error)
     }
@@ -370,6 +383,9 @@ export async function startStudio({
   allowMockEngine = false,
   mockEngineExecute,
   engineFetchImpl,
+  engineLookupImpl,
+  engineRequestImpl,
+  engineTestCooldownMs,
   engineSpawnImpl
 } = {}) {
   let ctx
@@ -396,6 +412,10 @@ export async function startStudio({
     allowMock: allowMockEngine,
     mockExecute: mockEngineExecute,
     fetchImpl: engineFetchImpl,
+    blockedLoopbackPort: boundPort,
+    lookupImpl: engineLookupImpl,
+    requestImpl: engineRequestImpl,
+    testCooldownMs: engineTestCooldownMs,
     spawnImpl: engineSpawnImpl
   })
   const worldFeed = createWorldFeed({ file: join(directory, 'feed-' + boundPort + '.json') })

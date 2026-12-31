@@ -6,14 +6,20 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startStudio } from '../src/studio-server.js'
 
-async function fixture(t) {
+function cleanupStudio(t, server, directory) {
+  t.after(async () => {
+    await server.close()
+    rmSync(directory, { recursive: true, force: true })
+  })
+}
+
+async function fixture(t, options = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'studio-'))
-  t.after(() => rmSync(directory, { recursive: true, force: true }))
   for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
     writeFileSync(join(directory, name), '<head></head>')
   }
-  const server = await startStudio({ port: 0, directory, dist: directory })
-  t.after(() => server.close())
+  const server = await startStudio({ port: 0, directory, dist: directory, ...options })
+  cleanupStudio(t, server, directory)
   const { address, port } = server.address()
   assert.equal(address, '127.0.0.1')
   const origin = 'http://' + address + ':' + port
@@ -189,7 +195,6 @@ test('memory API handles deduplication, correction propagation, revocation 403, 
   // Restart server on the persisted archive to confirm recovery
   const persisted = JSON.parse(readFileSync(memFile, 'utf8'))
   const recoveryDir = mkdtempSync(join(tmpdir(), 'studio-recover-'))
-  t.after(() => rmSync(recoveryDir, { recursive: true, force: true }))
   for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
     writeFileSync(join(recoveryDir, name), '<head></head>')
   }
@@ -198,7 +203,7 @@ test('memory API handles deduplication, correction propagation, revocation 403, 
   await probe.close()
   writeFileSync(join(recoveryDir, 'memory-' + fixedPort + '.json'), JSON.stringify(persisted))
   const restoredServer = await startStudio({ port: fixedPort, directory: recoveryDir, dist: recoveryDir })
-  t.after(() => restoredServer.close())
+  cleanupStudio(t, restoredServer, recoveryDir)
   const restoredSnap = await new Promise((resolve, reject) => {
     const req = request({
       host: '127.0.0.1', port: fixedPort, path: '/api/memory', method: 'GET'
@@ -220,7 +225,6 @@ test('memory API handles deduplication, correction propagation, revocation 403, 
 test('corrupted memory archive isolates storageBlocked without affecting /api/spark; write error returns 500 then 409', async t => {
   // 1. Memory archive corrupted before start -> /api/spark still 200
   const dir = mkdtempSync(join(tmpdir(), 'studio-mem-bad-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
     writeFileSync(join(dir, name), '<head></head>')
   }
@@ -230,7 +234,7 @@ test('corrupted memory archive isolates storageBlocked without affecting /api/sp
   writeFileSync(join(dir, 'memory-' + fixedPort + '.json'), '{not-json')
 
   const server = await startStudio({ port: fixedPort, directory: dir, dist: dir })
-  t.after(() => server.close())
+  cleanupStudio(t, server, dir)
   const reqJson = (path, method = 'GET', body) => new Promise((resolve, reject) => {
     const origin = 'http://127.0.0.1:' + fixedPort
     const req = request({
@@ -378,7 +382,6 @@ test('runtime and tasks APIs enforce allowlists, size limits, parent subset chec
 
 test('corrupted runtime archive falls back to seeds without blocking /api/spark or /api/memory', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'studio-rt-bad-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
   for (const name of ['index.html', 'studio.js', 'main.css', 'THREE-LICENSE.txt']) {
     writeFileSync(join(dir, name), '<head></head>')
   }
@@ -388,7 +391,7 @@ test('corrupted runtime archive falls back to seeds without blocking /api/spark 
   writeFileSync(join(dir, 'runtime-' + fixedPort + '.json'), '{bad-runtime')
 
   const server = await startStudio({ port: fixedPort, directory: dir, dist: dir })
-  t.after(() => server.close())
+  cleanupStudio(t, server, dir)
   const reqJson = (path, method = 'GET', body) => new Promise((resolve, reject) => {
     const origin = 'http://127.0.0.1:' + fixedPort
     const req = request({
@@ -493,4 +496,75 @@ test('universal APIs (/api/skills, /api/runs, /api/engine, /api/feed) enforce se
   assert.equal(feedBody.storageBlocked, false)
   assert.ok(feedBody.items.some(item => item.type === 'memory'))
   assert.ok(feedBody.items.some(item => item.type === 'run'))
+})
+
+test('engine actions enforce exact payloads, byte limit, route safety and redacted probes and runs', async t => {
+  let count = 0
+  const { send, port } = await fixture(t, {
+    engineFetchImpl: () => ++count === 1 ? new Response('secret-value stack', { status: 401 }) :
+      Response.json({ choices: [{ message: { content: 'secret-value C:\\Users\\Alice\\file' } }] })
+  })
+  const post = body => send(body, {}, '/api/engine')
+  for (const action of ['', null, 'configure', 'constructor', false]) assert.equal((await post({ action })).status, 400)
+  const config = JSON.stringify({ action: 'set_global_budget', enabled: true, globalDailyLimit: 8 })
+  assert.equal((await post(config.padEnd(8193))).status, 413)
+  assert.equal((await post(config.padEnd(8192))).status, 200)
+  const create = { action: 'upsert_slot', name: 'alpha', model: 'm', id: 'a', enabled: true, apiKey: 'secret-value' }
+  assert.equal((await post({ ...create, baseUrl: 'http://localhost:' + port })).status, 400)
+  const saved = await post({ ...create, baseUrl: 'https://example.org' })
+  assert.equal(saved.status, 200)
+  assert.doesNotMatch(saved.text, /secret-value/)
+  for (const agentSlotMap of [[], null, ...['constructor', 'prototype', '__proto__'].map(k => ({ [k]: 'a' })),
+    Object.fromEntries(Array.from({ length: 65 }, (_, i) => ['a' + i, 'a']))]) {
+    assert.equal((await post({ action: 'set_routes', agentSlotMap })).status, 400)
+  }
+  assert.equal((await post({ action: 'set_routes', macroSlotId: 'a' })).status, 200)
+  const test = { action: 'test_slot', slotId: 'a' }
+  assert.equal((await post({ ...test, prompt: 'override' })).status, 400)
+  assert.equal((await post({ ...test, slotId: 'missing' })).status, 404)
+  const result = await post(test)
+  assert.equal(result.status, 200)
+  assert.doesNotMatch(result.text, /secret-value|stack/)
+  const body = JSON.parse(result.text)
+  assert.equal(body.test.status, 401)
+  assert.equal(body.snapshot.ledger.globalUsedToday, 1)
+  assert.equal((await post(test)).status, 429)
+  const run = await send({ agentId: 'agent-core', skillId: 'skill.engine-prompt',
+    inputs: { prompt: 'private prompt secret-value' } }, {}, '/api/runs')
+  assert.equal(run.status, 200)
+  assert.doesNotMatch(run.text, /secret-value|Alice/)
+  assert.equal(JSON.parse(run.text).run.meta.slotId, 'a')
+  assert.equal((await post({ action: 'toggle_slot', slotId: 'a', enabled: false })).status, 200)
+  assert.equal((await post({ action: 'delete_slot', slotId: 'a' })).status, 200)
+  assert.doesNotMatch((await send(undefined, {}, '/api/feed')).text, /private prompt|secret-value|Alice/)
+  assert.equal(JSON.parse((await post({ provider: 'none' })).text).provider, 'none')
+})
+
+test('run history removes quoted paths and preserves ordinary URLs', async t => {
+  const url = 'https://api.example.com/v1/chat/completions'
+  const { send } = await fixture(t, { allowMockEngine: true,
+    mockEngineExecute: () => '"C:\\Users\\Alice Smith\\private.txt" "/srv/work/private.txt" ' + url })
+  await send({ provider: 'mock', enabled: true }, {}, '/api/engine')
+  const run = await send({ agentId: 'agent-core', skillId: 'skill.engine-prompt', inputs: { prompt: 'q' } }, {}, '/api/runs')
+  assert.equal(run.status, 200)
+  for (const res of [run, await send(undefined, {}, '/api/runs')]) {
+    assert.doesNotMatch(res.text, /Smith|private.txt/)
+    assert.ok(res.text.includes('<path>') && res.text.includes(url))
+  }
+})
+
+test('run audit write failure includes a sanitized blocked engine snapshot', async t => {
+  const { send, directory, port } = await fixture(t, { allowMockEngine: true,
+    mockEngineExecute() {
+      mkdirSync(join(directory, 'engine-' + port + '.json.tmp'))
+      return 'ok'
+    }
+  })
+  await send({ provider: 'mock', enabled: true, apiKey: 'synthetic-token' }, {}, '/api/engine')
+  const res = await send({ agentId: 'agent-core', skillId: 'skill.engine-prompt', inputs: { prompt: 'q' } }, {}, '/api/runs')
+  assert.equal(res.status, 500)
+  const body = JSON.parse(res.text)
+  assert.equal(body.engineSnapshot?.storageBlocked, true)
+  assert.equal(body.engineSnapshot.globalUsedToday, 1)
+  assert.doesNotMatch(res.text, /synthetic-token/)
 })

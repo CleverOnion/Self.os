@@ -248,8 +248,11 @@ export function createRunEngine({
         ? buildFactsOnlySystemPrompt(memoryStore.snapshot())
         : ''
       const createdAt = now()
+      const sanitize = engineProvider.sanitizeText
+      const safePrompt = sanitize(checked.values.prompt)
       const exec = await engineProvider.execute({
         agentId,
+        tier: 'macro',
         skillId: skill.id,
         prompt: checked.values.prompt,
         systemPrompt
@@ -261,15 +264,16 @@ export function createRunEngine({
         skillId: skill.id,
         status: exec.ok ? 'completed' : 'failed',
         outputKind: skill.outputKind,
-        inputs: checked.values,
-        output: exec.ok ? exec.output : '',
+        inputs: { ...checked.values, prompt: sanitize(safePrompt) },
+        output: exec.ok ? sanitize(exec.output) : '',
         meta: {
           provider: exec.provider ?? engineProvider.snapshot().provider,
+          slotId: exec.slotId ?? '',
           model: exec.model ?? '',
           durationMs: exec.durationMs ?? 0,
           contextMode: checked.values.contextMode
         },
-        error: exec.ok ? null : (exec.error ?? '引擎执行失败。'),
+        error: exec.ok ? null : sanitize(exec.error ?? '引擎执行失败。'),
         createdAt,
         finishedAt
       }
@@ -279,11 +283,14 @@ export function createRunEngine({
         type: 'run',
         agentId,
         title: exec.ok ? '本机引擎推理完成' : '本机引擎推理未执行',
-        detail: exec.ok ? checked.values.prompt.slice(0, 60) : (exec.error ?? ''),
+        detail: sanitize([skill.name, exec.slotName, exec.model, run.meta.durationMs + ' ms', run.status].filter(Boolean).join(' · ')),
         tone: exec.ok ? 'success' : 'warn'
       })
       if (!exec.ok) {
-        return { ok: false, status: exec.status ?? 502, error: exec.error, run: structuredClone(run) }
+        return {
+          ok: false, status: exec.status ?? 502, error: run.error, run: structuredClone(run),
+          ...(exec.status === 500 && exec.snapshot && { engineSnapshot: exec.snapshot })
+        }
       }
       return { ok: true, status: 200, run: structuredClone(run) }
     }
